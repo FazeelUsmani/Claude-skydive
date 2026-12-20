@@ -1,0 +1,14 @@
+.build/
+.swiftpm/
+.DS_Store
+.env*
+*.xcuserstate
+*.xcuserdata/
+*.app/
+*.dmg
+*.pkg
+*.log
+*.p12
+*.key
+*.pem
+.claude/

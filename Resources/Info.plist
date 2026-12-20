@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.claudecomputeruse.desktop</string>
+    <key>CFBundleDisplayName</key><string>Claude Computer Use</string>
+    <key>CFBundleName</key><string>Claude Computer Use</string>
+    <key>CFBundleExecutable</key><string>Claude Computer Use</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Dictate a draft task when you start the microphone.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Transcribe a spoken task on device so you can edit it before sending.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Preview a selected window before deciding whether to share it with Claude.</string>
+</dict>
+</plist>

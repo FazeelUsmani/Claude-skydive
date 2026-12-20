@@ -1,0 +1,5 @@
+Build Claude Computer Use as a standalone native Mac app. Start in a simulated workspace where someone can follow a complete checklist edit without connecting an account or granting macOS access. Offer a task editor with optional on-device dictation, a window preview, an activity feed and a floating control panel.
+
+For live tasks, let the user choose the Anthropic computer-use API with an API key or a supported Claude subscription through Claude Code. Keep these routes separate and explain what each sends and what may cost money. Show macOS permission status and request access only on demand. Keep credentials out of source files and logs.
+
+Limit the executor to one selected window. Validate every proposal, show the intended input and ask separately before capturing, sharing or acting. Pause, Resume and Stop must respond to the first click in either window when another app has focus. Resuming must preserve pending work and require a new approval. End idle sessions and prevent unattended execution. Provide straightforward source build and setup instructions for an MIT-licensed release.

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Some CLT upgrades leave Swift 5.10 private interfaces alongside Swift 6.
+# Prefer the matching public interface locally. Never edit the toolchain.
+set -eu
+root="$(cd "$(dirname "$0")/.." && pwd)"
+module="$root/.build/manifest-include/PackageDescription.swiftmodule"
+source="$(dirname "$(xcrun --find swiftc)")/../lib/swift/pm/ManifestAPI/PackageDescription.swiftmodule"
+mkdir -p "$module"
+cp "$source/"*-apple-macos.swiftinterface "$module/"
+exec xcrun swiftc -I "$root/.build/manifest-include" "$@"

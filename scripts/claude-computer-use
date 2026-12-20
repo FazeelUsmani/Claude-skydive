@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN
+if ! xcode-select -p >/dev/null 2>&1 || ! xcrun --find swiftc >/dev/null 2>&1; then
+    echo "This project needs Apple's Command Line Tools or Xcode with Swift 6 and the macOS SDK." >&2
+    exit 1
+fi
+manifest="$(dirname "$(xcrun --find swiftc)")/../lib/swift/pm/ManifestAPI/PackageDescription.swiftmodule"
+if grep -qs 'Swift version 5.10' "$manifest/"*-apple-macos.private.swiftinterface &&
+   grep -qs 'Swift version 6' "$manifest/"*-apple-macos.swiftinterface; then
+    export SWIFT_EXEC_MANIFEST="$PWD/scripts/manifest-compiler"
+fi
+
+case "${1:-build}" in
+    test)
+        exec swift test --manifest-cache local --disable-xctest
+        ;;
+    build|run)
+        swift build --manifest-cache local -c release
+        bin="$(swift build --manifest-cache local -c release --show-bin-path)"
+        name="$(plutil -extract CFBundleExecutable raw Resources/Info.plist)"
+        stage="$(mktemp -d "$PWD/.build/bundle.XXXXXX")"
+        app="$stage/$name.app"
+        mkdir -p "$app/Contents/MacOS"
+        plutil -lint Resources/Info.plist
+        cp Resources/Info.plist "$app/Contents/"
+        cp "$bin/ClaudeComputerUse" "$app/Contents/MacOS/$name"
+        codesign --force --sign - --timestamp=none "$app"
+        codesign --verify --strict --verbose=2 "$app"
+        destination="$PWD/.build/$name.app"
+        # Avoid rewriting an executable still mapped by a previous local launch.
+        if [[ -e "$destination" ]]; then
+            mv "$destination" "$stage/previous"
+        fi
+        mv "$app" "$destination"
+        echo "Built $destination"
+        if [[ "${1:-build}" == run ]]; then
+            open "$destination" --args --sandbox-demo
+        fi
+        ;;
+    *)
+        echo "Usage: scripts/claude-computer-use [test|build|run]" >&2
+        exit 2
+        ;;
+esac
