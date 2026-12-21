@@ -10,60 +10,79 @@ struct Review: View {
 
     var body: some View {
         let id = session.ticket
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label(title, systemImage: session.active ? "hand.raised.fill" : "flag.checkered")
-                    .font(.title3.bold())
+                Image(
+                    systemName: session.active
+                        ? "hand.raised.fill" : (session.phase == .done ? "checkmark.circle.fill" : "stop.circle")
+                )
+                .foregroundStyle(Color.flight).accessibilityHidden(true)
+                Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("review.title")
                 Spacer()
-                if session.phase == .working { ProgressView().controlSize(.small) }
+                if session.phase == .working {
+                    ProgressView().controlSize(.small).accessibilityLabel("Step in progress")
+                }
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if session.stopReason == .timeout {
+                        Text("The two-minute timer expired. Pending approvals and the preview were cleared. Start a new task to continue.")
+                            .accessibilityIdentifier("review.timeout")
+                    }
                     if live && session.active {
-                        Text(verbatim: target).font(.headline).textSelection(.enabled)
+                        Text(verbatim: target).font(.callout.weight(.semibold)).textSelection(.enabled)
                     }
                     if session.active && session.turns == 0 {
                         Text(verbatim: task).textSelection(.enabled)
                     }
                     if case .type(let text) = session.action {
-                        Text(verbatim: "“\(text)”").font(.body.monospaced()).textSelection(.enabled)
+                        Text(verbatim: "“\(text)”").font(.body.monospaced().bold()).textSelection(.enabled)
+                            .accessibilityIdentifier("review.text")
                     }
                     if !session.answer.isEmpty {
-                        Text(live ? "Claude" : "Simulator").font(.caption.bold()).foregroundStyle(.secondary)
-                        Text(verbatim: session.answer).textSelection(.enabled)
+                        Text(verbatim: (live ? "Claude  ·  " : "Simulator  ·  ") + session.answer)
+                            .textSelection(.enabled)
                     }
-                    if let error = session.error { Text(error).foregroundStyle(.red) }
+                    if let error = session.error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                            .accessibilityIdentifier("review.error")
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id(id)
-            }.frame(height: session.active ? 86 : 146)
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            }.id(id)
             if session.active {
-                Text(disclosure).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    if session.paused {
-                        Text("Resume to review this step.").font(.headline)
-                    } else if session.phase != .working {
+                Divider()
+                Text(disclosure).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("review.privacy")
+                if session.paused {
+                    Text("Resume to review this step.").font(.headline).frame(height: 34)
+                } else if session.phase != .working {
+                    HStack {
                         if live {
                             Toggle(
                                 "I reviewed this step",
                                 isOn: Binding(
-                                    get: { confirmed == id },
-                                    set: { confirmed = $0 ? id : nil }))
+                                    get: { confirmed == id }, set: { confirmed = $0 ? id : nil })
+                            )
+                            .toggleStyle(.checkbox).accessibilityIdentifier("review.confirm")
                         }
                         Spacer()
                         Button(approval) { session.approve(id) }
-                            .buttonStyle(.borderedProminent).tint(.teal).controlSize(.large)
-                            .focusable(false)
+                            .buttonStyle(.borderedProminent).tint(.actionFill).controlSize(.large)
+                            .accessibilityIdentifier("review.approve")
                             .disabled(live && (confirmed != id || !previewValid))
-                    }
-                }.frame(height: 36)
+                    }.frame(minHeight: 34)
+                }
             }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(15).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.1)))
     }
 
     private var previewValid: Bool {
-        guard let data = session.image else { return session.screenshots == 0 }
-        return NSImage(data: data)?.isValid == true
+        session.image == nil ? session.screenshots == 0 : session.preview?.isValid == true
     }
 
     private var title: String {
@@ -83,21 +102,29 @@ struct Review: View {
         return session.action == .screenshot ? "Capture locally" : "Allow input once"
     }
 
+    private var imageCount: String {
+        switch session.screenshots {
+        case 0: "no images"
+        case 1: "one image"
+        default: "all \(session.screenshots) images"
+        }
+    }
+
     private var disclosure: String {
         if !live { return "Simulated only. No network or desktop input." }
-        if session.paused { return "A request already sent may finish and incur charges." }
+        if session.paused { return "Paused. A request already sent may finish and incur charges." }
         if session.action == .screenshot {
             return "Capture the entire selected window, including covered content. Inspect it before sending."
         }
         if session.action != nil {
             return
-                "This will focus the target and perform real input. The image may be stale. Check the actual window and stop if the action is unsafe."
+                "Real input will focus the target. Verify the current window and exact action. The preview may be stale."
         }
         if provider == .subscription {
             return
-                "Claude Code sends the task, approved steps and all \(session.screenshots) images to Anthropic. Plan limits and extra usage charges may apply."
+                "Claude Code sends the task, approved steps and \(imageCount) to Anthropic. Plan limits and extra charges may apply."
         }
         return
-            "Paid API request. Sends your task, conversation, tool results and captured images (\(session.screenshots) total) to Anthropic. Stop if any contain private data."
+            "Paid API request. Sends your task, history, results and \(imageCount) to Anthropic. Check for private data."
     }
 }

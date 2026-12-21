@@ -7,11 +7,21 @@ enum Failure: Error, Equatable {
     case invalid, limit, window, access, credential, transport
     case api(Int)
     case input, capture, cli, plan
+    case targetAccess, foreground, focusedFrame, obscured, focusUnavailable, pointerUnavailable
     var message: String {
         switch self {
         case .invalid: "Unsupported or malformed Claude response. No further actions allowed."
         case .limit: "Session limit reached. Start a new task to continue."
-        case .window: "Target changed, moved, covered or unavailable. Bring it forward and reselect it."
+        case .window: "The selected window moved, resized or closed. Refresh the list and select it again."
+        case .targetAccess:
+            "Control access is missing for this specific app. Check its entry in Privacy & Security."
+        case .foreground: "The target app did not take focus. Bring the window forward and check again."
+        case .focusedFrame: "The focused window bounds differ from the selected window. Select it again."
+        case .obscured: "The selected window is not the confirmed input destination. Check for covering windows."
+        case .pointerUnavailable:
+            "macOS could not verify the target or pointer location. Check the display and reselect the window."
+        case .focusUnavailable:
+            "macOS could not verify the focused window or field. Check target access and focus."
         case .access: "Check Screen Recording and Accessibility in System Settings."
         case .credential: "Check your API key in Permissions & setup."
         case .cli:
@@ -31,6 +41,16 @@ struct Screen {
     private var scale: CGFloat { min(1, 1200 / frame.width, 800 / frame.height) }
     var width: Int { max(1, Int(frame.width * scale)) }
     var height: Int { max(1, Int(frame.height * scale)) }
+
+    func contains(_ pixel: Pixel) -> Bool {
+        (0..<width).contains(pixel.x) && (0..<height).contains(pixel.y)
+    }
+
+    func checkedPixel(x: String, y: String) -> Pixel? {
+        guard let x = Int(x), let y = Int(y) else { return nil }
+        let point = Pixel(x: x, y: y)
+        return contains(point) ? point : nil
+    }
 
     func location(_ point: Pixel) -> CGPoint {
         CGPoint(
@@ -87,9 +107,7 @@ enum Action: Equatable {
         func pixel() throws -> Pixel {
             guard let xy = input["coordinate"] as? [Any], xy.count == 2 else { throw Failure.invalid }
             let p = try Pixel(x: integer(xy[0]), y: integer(xy[1]))
-            guard (0..<screen.width).contains(p.x), (0..<screen.height).contains(p.y) else {
-                throw Failure.invalid
-            }
+            guard screen.contains(p) else { throw Failure.invalid }
             return p
         }
         switch (input["action"] as? String, input.count) {

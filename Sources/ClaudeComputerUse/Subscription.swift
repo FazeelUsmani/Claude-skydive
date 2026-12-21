@@ -118,7 +118,8 @@ struct Subscription {
                 let type = event["type"] as? String
             else { throw Failure.invalid }
             switch type {
-            case "system": continue
+            // Claude Code emits usage metadata between text and the final result on Max.
+            case "system", "rate_limit_event": continue
             case "assistant":
                 guard let message = event["message"] as? Object, let blocks = message["content"] as? [Object],
                     blocks.allSatisfy({

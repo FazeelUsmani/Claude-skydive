@@ -1,44 +1,106 @@
+import Combine
 import SwiftUI
+
+struct WorkspaceLayout {
+    static let minimum = CGSize(width: 760, height: 540)
+    let size: CGSize
+    var compact: Bool { size.width < 900 || size.height < 620 }
+    var inset: CGFloat { compact ? 16 : 24 }
+    var sidebar: CGFloat { min(312, max(242, (size.width * 0.285).rounded())) }
+    var reviewHeight: CGFloat { min(255, max(204, size.height * 0.32)) }
+}
+
+extension Color {
+    // A saturated accent keeps text legible on both the sidebar and the canvas.
+    static let flight = Color(
+        nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? NSColor(srgbRed: 0.68, green: 0.73, blue: 1, alpha: 1)
+                : NSColor(srgbRed: 0.23, green: 0.27, blue: 0.74, alpha: 1)
+        })
+    static let actionFill = Color(red: 0.265, green: 0.305, blue: 0.79)
+}
 
 struct Workspace: View {
     @Bindable var model: Console
     @ViewState private var showingSetup = false
-    @ViewState private var demo = try? Sandbox().frame()
     @ViewState private var enlarge = false
+    // Keep one clock across view updates, including when the preview sheet opens.
+    @ViewState private var reviewTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var target: String { model.selected?.label ?? (model.live ? "Choose a window" : "Trip checklist") }
+    private var previewImage: NSImage? {
+        if model.session?.phase == .stopped { return nil }
+        return model.session?.preview ?? (model.live ? nil : Self.demo)
+    }
+    private static let demo = (try? Sandbox().frame()).flatMap { NSImage(data: $0) }
+    private var background: Color {
+        scheme == .dark
+            ? Color(red: 0.083, green: 0.089, blue: 0.114)
+            : Color(red: 0.965, green: 0.97, blue: 0.985)
+    }
+    private var outline: Color { .primary.opacity(contrast == .increased ? 0.5 : 0.11) }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar.frame(width: 300).background(.bar)
-            Divider()
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 10) {
-                    Circle().fill(model.live ? .orange : Color.teal).frame(width: 9, height: 9)
-                    Text(model.session?.status ?? (model.live ? "Live setup" : "Ready to simulate"))
-                        .font(.title3.weight(.semibold))
-                    Spacer()
-                    if let s = model.session, s.active { RunControls(session: s) }
-                }.frame(height: 30)
-                preview
-                if let s = model.session {
-                    Review(
-                        session: s, live: model.live, provider: model.provider,
-                        target: model.selected?.label ?? "Simulated checklist",
-                        task: model.task)
-                } else {
-                    instructions
+        GeometryReader { geo in
+            let layout = WorkspaceLayout(size: geo.size)
+            HStack(spacing: 0) {
+                Sidebar(model: model, setup: $showingSetup, compact: layout.compact)
+                    .frame(width: layout.sidebar)
+                    .background(Color(nsColor: .controlBackgroundColor))
+                Divider()
+                VStack(alignment: .leading, spacing: layout.compact ? 12 : 18) {
+                    header
+                    preview(layout)
+                    if let s = model.session {
+                        if s.active { ReviewCountdown(session: s) }
+                        Review(
+                            session: s, live: model.live, provider: model.provider, target: target,
+                            task: model.task
+                        )
+                        .frame(height: model.live ? layout.reviewHeight : (s.active ? 162 : 132))
+                    } else {
+                        introduction(layout)
+                    }
                 }
-            }.padding(24)
+                .padding(layout.inset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(background)
+            }
         }
+        .tint(.flight)
+        .onReceive(reviewTimer) { _ in model.expire(at: .now) }
         .sheet(isPresented: $showingSetup) { PermissionsView(model: model) }
         .sheet(isPresented: $enlarge) {
-            VStack {
-                if let image = previewImage {
-                    ScrollView([.vertical, .horizontal]) { Image(nsImage: image) }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(verbatim: target).font(.headline).lineLimit(2)
+                    Spacer()
+                    Button("Close preview") { enlarge = false }.keyboardShortcut(.cancelAction)
                 }
-                Button("Close preview") { enlarge = false }.keyboardShortcut(.cancelAction)
-            }.padding().frame(width: 816, height: 550)
+                ScrollView([.vertical, .horizontal]) {
+                    if let image = previewImage {
+                        Image(nsImage: image).accessibilityLabel("Full-size window preview")
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let s = model.session, s.active {
+                    ReviewCountdown(session: s)
+                    HStack {
+                        Text(s.status)
+                        Spacer()
+                        RunControls(session: s)
+                    }
+                }
+            }.padding(18).frame(width: 700, height: 470)
         }
         .onChange(of: model.session?.active) { _, active in if active != true { enlarge = false } }
+        .onChange(of: model.session?.warningActive) { _, warning in
+            if warning == true, let session = model.session {
+                AccessibilityNotification.Announcement(session.remainingDescription).post()
+            }
+        }
         .onChange(of: model.live) { _, live in
             model.reset()
             if live { model.refreshAccess() } else { model.sessionKey = "" }
@@ -52,229 +114,118 @@ struct Workspace: View {
         }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 10) {
-                Image(systemName: "paperplane.fill").font(.title2).foregroundStyle(.white)
-                    .frame(width: 36, height: 36).background(.teal, in: RoundedRectangle(cornerRadius: 10))
-                Text("Claude Computer Use")
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
-                    .lineLimit(1).minimumScaleFactor(0.85)
-                Spacer()
+    private var header: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.session?.status ?? (model.live ? "Set up a task" : "Offline sandbox"))
+                    .font(.system(.title2, design: .rounded).weight(.bold))
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("run.status")
+                Label(
+                    model.live ? "Live • \(model.provider.rawValue)" : "Simulation • Nothing leaves this Mac",
+                    systemImage: model.live ? "network" : "lock.fill"
+                )
+                .font(.callout).foregroundStyle(model.live ? Color.primary : Color.secondary)
+                .lineLimit(1).minimumScaleFactor(0.85)
             }
-            Picker("Mode", selection: $model.live) {
-                Text("Sandbox").tag(false)
-                Text("Live • Claude").tag(true)
-            }.labelsHidden().pickerStyle(.segmented).tint(.teal)
-                .disabled(model.session != nil || model.loading || model.voice.listening)
-            if model.live && model.session == nil {
-                Picker("Account", selection: $model.provider) {
-                    ForEach(Provider.allCases) { Text($0.rawValue).tag($0) }
-                }
+            Spacer(minLength: 0)
+            if let s = model.session, s.active {
+                RunControls(session: s)
+            } else if model.session != nil {
+                Button("New task") { model.reset() }.controlSize(.large)
             }
-            VStack(alignment: .leading, spacing: 9) {
-                Text(model.live ? "Your task" : "Demo task").font(.headline)
-                if model.live && model.session == nil {
-                    TextField("What should Claude do?", text: $model.prompt, axis: .vertical)
-                        .lineLimit(3...5).textFieldStyle(.roundedBorder)
-                        .disabled(model.voice.listening)
-                    HStack {
-                        Button {
-                            if model.voice.listening {
-                                model.voice.stop()
-                            } else if !model.access.voiceReady {
-                                showingSetup = true
-                            } else {
-                                let prior = model.prompt.isEmpty ? "" : model.prompt + " "
-                                model.voice.start { [weak console = model] text in console?.prompt = prior + text }
-                            }
-                        } label: {
-                            Label(
-                                model.voice.listening ? "End dictation" : "Dictate",
-                                systemImage: model.voice.listening ? "stop.circle.fill" : "mic")
-                        }
-                        Spacer()
-                        Text("\(model.task.utf8.count) / 2000 B")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(model.task.utf8.count > 2000 ? Color.red : .secondary)
-                    }
-                    if !model.voice.message.isEmpty { Text(model.voice.message).font(.caption) }
-                    Text("Target window").font(.headline).padding(.top, 6)
-                    HStack {
-                        Picker("Choose window", selection: $model.selection) {
-                            Text("Choose window").tag(nil as CGWindowID?)
-                            ForEach(model.windows) { w in Text(verbatim: w.label).tag(Optional(w.id)) }
-                        }.labelsHidden().frame(maxWidth: .infinity)
-                        Button {
-                            Task { await model.listWindows() }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }.disabled(!model.access.recording || model.loading).help("List open windows")
-                    }
-                    if !model.notice.isEmpty { Text(model.notice).font(.caption).foregroundStyle(.orange) }
-                } else {
-                    Text(verbatim: model.task).font(.body).lineSpacing(3).lineLimit(5)
-                    if let target = model.selected {
-                        Text(verbatim: target.label).font(.caption).lineLimit(2).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            if let s = model.session {
-                Divider()
-                activity(s)
-                if !s.active {
-                    Button("New task") { model.reset() }.buttonStyle(.borderedProminent).tint(.teal).controlSize(
-                        .large)
-                }
-            } else {
-                Button {
-                    model.start()
-                } label: {
-                    Label(model.live ? "Review live task" : "Start demo", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent).tint(.teal).controlSize(.large).disabled(!model.canStart)
-                Spacer(minLength: 0)
-                if model.live {
-                    VStack(alignment: .leading, spacing: 9) {
-                        readiness("Screen Recording", model.access.recording)
-                        readiness("Accessibility", model.access.input)
-                        if model.provider == .api {
-                            readiness("API key", model.access.key)
-                        } else {
-                            readiness("Claude Code", model.access.cli, positive: "Installed")
-                        }
-                    }
-                } else {
-                    Label("Offline simulation", systemImage: "lock.shield").font(.headline)
-                    Text(
-                        "No network, permissions or API key needed. The demo uses a scripted task and a simulated window."
-                    )
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Divider()
-                Button {
-                    showingSetup = true
-                } label: {
-                    Label("Permissions & setup", systemImage: "slider.horizontal.3")
-                }.disabled(model.voice.listening)
-            }
-        }.padding(21)
+        }.frame(minHeight: 40)
     }
 
-    private func readiness(_ label: String, _ ready: Bool, positive: String = "Ready") -> some View {
-        HStack {
-            Image(systemName: ready ? "checkmark.circle.fill" : "circle.dashed")
-                .foregroundStyle(ready ? Color.teal : .orange)
-            Text(label)
-            Spacer()
-            Text(ready ? positive : "Required").font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private func activity(_ s: Session) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Activity").font(.headline)
-            if s.events.isEmpty { Text("Waiting for your review").foregroundStyle(.secondary) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(s.events.indices.reversed(), id: \.self) { i in
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(String(format: "%02d", i + 1)).font(.caption.monospacedDigit()).foregroundStyle(
-                                .secondary)
-                            Text(s.events[i]).foregroundStyle(i == s.events.count - 1 ? .primary : .secondary)
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Text(
-                model.live
-                    ? (model.provider == .api
-                        ? "\(s.turns)/10 API requests  •  \(s.tokens) tokens"
-                        : "\(s.turns)/10 Claude Code requests") : "\(s.turns) simulated requests"
-            )
-            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        }
-    }
-
-    private var previewImage: NSImage? {
-        let data = model.session?.image ?? (model.live ? nil : demo)
-        return data.flatMap { NSImage(data: $0) }
-    }
-
-    private var preview: some View {
+    private func preview(_ layout: WorkspaceLayout) -> some View {
         VStack(spacing: 0) {
-            HStack {
-                Label(model.live ? "Last local capture" : "Simulated window", systemImage: "macwindow")
-                    .font(.headline)
-                Spacer()
-                if let s = model.session, s.image != nil {
-                    Text("\(s.screen.width) × \(s.screen.height)").font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
+            HStack(spacing: 10) {
+                Image(systemName: "macwindow").foregroundStyle(Color.flight).accessibilityHidden(true)
+                Text(verbatim: target).font(.headline).lineLimit(1).truncationMode(.middle)
+                    .help(target).accessibilityIdentifier("run.target")
+                Spacer(minLength: 0)
                 if previewImage != nil {
+                    Text(model.live ? "Local preview" : "Simulated").font(.callout).foregroundStyle(.secondary)
                     Button {
                         enlarge = true
                     } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 26, height: 24)
                     }
-                    .buttonStyle(.plain).help("Inspect full image")
+                    .buttonStyle(.borderless).help("Inspect full image").accessibilityLabel("Inspect full image")
                 }
-            }.padding(13)
-            Divider()
+            }.padding(.horizontal, 16).frame(height: 44)
+            Rectangle().fill(outline).frame(height: 1)
             ZStack {
-                Color(nsColor: .controlBackgroundColor)
+                Color.flight.opacity(0.052)
                 if let image = previewImage {
                     Image(nsImage: image).resizable().scaledToFit()
+                        .accessibilityLabel(model.live ? "Latest local window image" : "Simulated trip checklist")
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay {
                             if let run = model.session, let p = run.action?.point {
                                 GeometryReader { geo in
-                                    Circle().stroke(.white, lineWidth: 6)
+                                    Circle().stroke(.white, lineWidth: 5)
                                         .overlay(Circle().stroke(.red, lineWidth: 3))
+                                        .shadow(color: .black.opacity(0.28), radius: 2)
                                         .frame(width: 24, height: 24)
                                         .position(
                                             x: CGFloat(p.x) * geo.size.width / CGFloat(run.screen.width),
                                             y: CGFloat(p.y) * geo.size.height / CGFloat(run.screen.height))
-                                }
+                                }.accessibilityHidden(true)
                             }
                         }
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.12), radius: 10, y: 4)
+                        .padding(layout.compact ? 12 : 22)
+                } else if model.live, model.session == nil, let selected = model.selected {
+                    TargetConsentView(model: model, target: selected)
+                } else if let s = model.session, s.phase == .stopped {
+                    Label(s.screenshots > 0 ? "Preview cleared" : "No pending steps", systemImage: "stop.circle")
+                        .foregroundStyle(.secondary)
                 } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "rectangle.dashed").font(.system(size: 42, weight: .light))
+                    VStack(spacing: 9) {
+                        Image(systemName: "rectangle.dashed.badge.record").font(.system(size: 32, weight: .light))
+                            .foregroundStyle(Color.flight).accessibilityHidden(true)
                         Text("No window captured").font(.headline)
-                        Text("Capture and upload require separate approvals.").font(.callout)
-                    }.foregroundStyle(.secondary)
+                        Text("Capture and upload need separate approvals.").foregroundStyle(.secondary)
+                    }.multilineTextAlignment(.center).padding(.horizontal, 12)
                 }
-            }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.quaternary))
-        .frame(minHeight: 200, maxHeight: .infinity)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(outline))
     }
 
-    private var instructions: some View {
+    private func introduction(_ layout: WorkspaceLayout) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(
-                model.live ? "Before connecting" : "Try a supervised run",
-                systemImage: model.live ? "hand.raised" : "cursorarrow.click.2"
+            Text(model.live ? "Before you connect" : "Try a supervised task")
+                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text(
+                model.live
+                    ? (model.provider == .api
+                        ? "Each paid API request sends your task and approved images to Anthropic. Follow-ups resend all earlier images."
+                        : "Claude Code sends your task and approved images to Anthropic. Follow-ups resend earlier images. Plan limits and extra charges may apply.")
+                    : "Review a capture, click and type in a simulated checklist. Pause at any step or stop to clear the preview."
             )
-            .font(.title3.bold())
-            if model.live {
-                Text(
-                    "Check setup, refresh the window list and choose a non-sensitive window. Use a disposable account. Window contents can try to mislead Claude."
+            .foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Label(
+                    model.live ? "Check target before input" : "No permissions needed",
+                    systemImage: model.live ? "scope" : "checkmark.shield"
                 )
-                Text(
-                    model.provider == .api
-                        ? "Paid API requests send your task, history and approved images to Anthropic. Each follow-up can bill the same images again."
-                        : "Experimental • Claude Code checks your plan on send. Your task, approved steps and images go to Anthropic. Plan limits and extra usage charges may apply."
-                )
-            } else {
-                Text(
-                    "Start the demo to review a capture, a click and keyboard input. The red ring marks the proposed click on the last image."
-                )
-                Text("You can pause at any step. Stop discards the image and ends the task.")
+                .font(.callout.weight(.medium)).foregroundStyle(Color.flight)
+                Spacer()
+                Button {
+                    model.start()
+                } label: {
+                    Label(
+                        model.live ? "Review live task" : "Start demo",
+                        systemImage: model.live ? "hand.raised" : "play.fill"
+                    )
+                    .fontWeight(.semibold).padding(.horizontal, 8)
+                }
+                .buttonStyle(.borderedProminent).tint(.actionFill).controlSize(.large)
+                .accessibilityIdentifier("task.start").disabled(!model.canStart)
             }
-        }.lineSpacing(3).fixedSize(horizontal: false, vertical: true).frame(
-            maxWidth: .infinity, alignment: .leading)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

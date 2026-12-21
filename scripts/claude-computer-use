@@ -13,18 +13,40 @@ if grep -qs 'Swift version 5.10' "$manifest/"*-apple-macos.private.swiftinterfac
 fi
 
 case "${1:-build}" in
+    benchmark)
+        export CLAUDE_COMPUTER_USE_BENCHMARK=1
+        exec swift test --manifest-cache local -c release --disable-xctest --filter BenchmarkTests
+        ;;
     test)
+        # Window ordering and pointer hit testing share the Window Server across
+        # suites. Keep the temporary test windows from covering one another.
+        if [[ "${CLAUDE_COMPUTER_USE_CONTROL_TESTS:-}" == 1 ]]; then
+            exec swift test --manifest-cache local --disable-xctest --no-parallel
+        fi
         exec swift test --manifest-cache local --disable-xctest
         ;;
-    build|run)
+    build|run|dev|ask-first)
         swift build --manifest-cache local -c release
         bin="$(swift build --manifest-cache local -c release --show-bin-path)"
         name="$(plutil -extract CFBundleExecutable raw Resources/Info.plist)"
+        variant=""
+        case "${1:-build}" in
+            dev) name="Claude Computer Use Dev"; variant="development" ;;
+            ask-first) name="Claude Computer Use Ask First"; variant="askfirst" ;;
+        esac
         stage="$(mktemp -d "$PWD/.build/bundle.XXXXXX")"
         app="$stage/$name.app"
         mkdir -p "$app/Contents/MacOS"
-        plutil -lint Resources/Info.plist
-        cp Resources/Info.plist "$app/Contents/"
+        plist="$app/Contents/Info.plist"
+        cp Resources/Info.plist "$plist"
+        if [[ -n "$variant" ]]; then
+            # Keep development builds separate from any previously authorized app.
+            plutil -replace CFBundleIdentifier -string "local.claudecomputeruse.desktop.$variant" "$plist"
+            for field in CFBundleExecutable CFBundleDisplayName CFBundleName; do
+                plutil -replace "$field" -string "$name" "$plist"
+            done
+        fi
+        plutil -lint "$plist"
         cp "$bin/ClaudeComputerUse" "$app/Contents/MacOS/$name"
         codesign --force --sign - --timestamp=none "$app"
         codesign --verify --strict --verbose=2 "$app"
@@ -40,7 +62,7 @@ case "${1:-build}" in
         fi
         ;;
     *)
-        echo "Usage: scripts/claude-computer-use [test|build|run]" >&2
+        echo "Usage: scripts/claude-computer-use [test|benchmark|build|run|dev|ask-first]" >&2
         exit 2
         ;;
 esac

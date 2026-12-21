@@ -4,10 +4,32 @@ import ApplicationServices
 
 @MainActor struct Target: Identifiable {
     let id: CGWindowID
-    let app: NSRunningApplication
+    let app: any TargetOwner
     let label: String
     let frame: CGRect
-    var pid: pid_t { app.processIdentifier }
+    let pid: pid_t
+    let bundleID: String
+
+    init(id: CGWindowID, app: any TargetOwner, label: String, frame: CGRect) {
+        self.id = id
+        self.app = app
+        self.label = label
+        self.frame = frame
+        pid = app.processIdentifier
+        bundleID = app.bundleIdentifier ?? ""
+    }
+
+    var ownerIsCurrent: Bool {
+        id != kCGNullWindowID && pid > 0 && pid != getpid() && !app.isTerminated
+            && app.processIdentifier == pid && TargetTrust.valid(bundleID) && app.bundleIdentifier == bundleID
+    }
+
+    func matchesCurrentWindow() -> Bool {
+        guard ownerIsCurrent, !frame.isEmpty,
+            let records = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [Object]
+        else { return false }
+        return WindowGuard(id: id, pid: pid, frame: frame).matchesWindow(records)
+    }
 
     static func available() async throws -> [Target] {
         guard CGPreflightScreenCaptureAccess() else { throw Failure.access }
@@ -15,7 +37,8 @@ import ApplicationServices
         return contents.windows.compactMap { window in
             guard let owner = window.owningApplication, owner.processID != getpid(),
                 let app = NSRunningApplication(processIdentifier: owner.processID),
-                app.activationPolicy == .regular, window.windowLayer == 0,
+                app.activationPolicy == .regular, app.bundleIdentifier == owner.bundleIdentifier,
+                TargetTrust.valid(owner.bundleIdentifier), window.windowLayer == 0,
                 window.frame.width >= 120, window.frame.height >= 100,
                 ![
                     "com.apple.systempreferences", "com.apple.Terminal", "com.apple.keychainaccess",
@@ -66,16 +89,19 @@ import ApplicationServices
 
     private func checkAccess() throws {
         guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else { throw Failure.access }
-        guard !target.app.isTerminated, target.pid != getpid() else { throw Failure.window }
+        guard target.matchesCurrentWindow() else { throw Failure.window }
+        guard TargetTrust.allowed(target.bundleID) else { throw Failure.targetAccess }
     }
 
     private func currentWindow() async throws -> SCWindow {
         try checkAccess()
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: { $0.windowID == target.id }),
-            window.owningApplication?.processID == target.pid, window.frame == target.frame,
+            window.owningApplication?.processID == target.pid,
+            window.owningApplication?.bundleIdentifier == target.bundleID, window.frame == target.frame,
             window.isOnScreen, window.windowLayer == 0
         else { throw Failure.window }
+        try checkAccess()
         return window
     }
 
@@ -97,16 +123,47 @@ import ApplicationServices
         return try png(image)
     }
 
+    // A foreground handshake can take more than one run-loop turn. Never activate again
+    // if the user changes apps. All final window checks still run after activation.
+    private func focusTarget() async throws -> SCWindow {
+        _ = try await currentWindow()
+        try Task.checkCancellation()
+        // Enumerating windows suspends. Do not take focus back from an unrelated app.
+        guard
+            WindowGuard.canActivate(
+                front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                caller: getpid(), target: target.pid
+            )
+        else { throw Failure.foreground }
+        if !target.app.isActive {
+            guard target.app.activateForCheck() else { throw Failure.foreground }
+        }
+        try await WindowGuard.awaitFocus(
+            target: target.pid, caller: getpid(),
+            sample: {
+                let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                guard pid == self.target.pid, self.target.app.isActive else { return (pid, false) }
+                // Window Server can report an active app before the window record is available.
+                let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, self.target.id) as? [Object]
+                let ready = info?.first?[kCGWindowNumber as String] as? CGWindowID == self.target.id
+                return (pid, ready)
+            })
+        let window = try await currentWindow()
+        try Task.checkCancellation()
+        return window
+    }
+
+    // No screen capture, provider request or event posting on this path.
+    func checkTarget(pointer: Pixel? = nil) async throws {
+        if let pointer, !screen.contains(pointer) { throw Failure.pointerUnavailable }
+        let window = try await focusTarget()
+        try verifyFocus(window, at: pointer.map(screen.location))
+    }
+
     func perform(_ action: Action) async throws -> Data? {
         do {
             if action == .screenshot { return try await capture() }
-            _ = try await currentWindow()
-            try Task.checkCancellation()
-            // Activation never authorizes input. Require an independent focus and hit test afterwards.
-            guard target.app.activate(options: []) else { throw Failure.window }
-            try await Task.sleep(for: .milliseconds(350))
-            let window = try await currentWindow()
-            try Task.checkCancellation()
+            let window = try await focusTarget()
             let position = action.point.map(screen.location)
             let events = try inputEvents(action, at: position)
             try verifyFocus(window, at: position)
@@ -142,68 +199,69 @@ import ApplicationServices
                 subrole as? String != kAXSecureTextFieldSubrole
             else { throw Failure.input }
         }
-        let hit = frontmostWindow(at: point)
         let lock = WindowGuard(id: target.id, pid: target.pid, frame: target.frame)
-        guard
-            lock.permits(
+        let hit: CGWindowID?
+        if let point {
+            hit = try lock.pointerWindow(at: point)
+        } else {
+            hit = frontmostKeyboardWindow()
+        }
+        if let refusal =
+            lock.refusal(
                 id: window.windowID, pid: window.owningApplication?.processID ?? -1,
                 frame: window.frame, onScreen: window.isOnScreen,
                 frontPID: NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1,
                 focused: CGRect(origin: origin, size: size), hitID: hit)
-        else { throw Failure.window }
-        let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
+        {
+            throw refusal
+        }
+        let modifiers: CGEventFlags = [
+            .maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn,
+        ]
         guard CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty,
             NSEvent.pressedMouseButtons == 0
         else { throw Failure.input }
     }
 
-    private func frontmostWindow(at point: CGPoint?) -> CGWindowID? {
+    private func frontmostKeyboardWindow() -> CGWindowID? {
         guard
             let windows = CGWindowListCopyWindowInfo(
                 [.optionOnScreenOnly, .excludeDesktopElements],
                 kCGNullWindowID) as? [Object]
         else { return nil }
-        for window in windows {
-            guard let owner = window[kCGWindowOwnerPID as String] as? Int32,
-                let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                let rect = CGRect(dictionaryRepresentation: bounds)
-            else { continue }
-            if let point {
-                if !rect.contains(point) { continue }
-            } else if owner != target.pid || window[kCGWindowLayer as String] as? Int != 0 {
-                // For keyboard events the foremost standard window of this PID must match.
-                continue
-            }
-            return window[kCGWindowNumber as String] as? CGWindowID
-        }
-        return nil
+        return WindowGuard.keyboardWindow(in: windows, pid: target.pid)
     }
 
     private func element(_ parent: AXUIElement, _ attribute: String) throws -> AXUIElement {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(parent, attribute as CFString, &value) == .success,
+        let result = AXUIElementCopyAttributeValue(parent, attribute as CFString, &value)
+        if result == .apiDisabled { throw Failure.targetAccess }
+        guard result == .success,
             let value, CFGetTypeID(value) == AXUIElementGetTypeID()
-        else { throw Failure.window }
+        else { throw Failure.focusUnavailable }
         return value as! AXUIElement
     }
 
-    private func geometry<T>(_ window: AXUIElement, _ name: String, _ type: AXValueType, _ initial: T) throws -> T
+    private func geometry<T>(_ window: AXUIElement, _ name: String, _ type: AXValueType, _ initial: T) throws
+        -> T
     {
         var raw: CFTypeRef?
         var value = initial
         guard AXUIElementCopyAttributeValue(window, name as CFString, &raw) == .success,
             let raw, CFGetTypeID(raw) == AXValueGetTypeID(),
             withUnsafeMutablePointer(to: &value, { AXValueGetValue(raw as! AXValue, type, $0) })
-        else { throw Failure.window }
+        else { throw Failure.focusUnavailable }
         return value
     }
 
-    private func inputEvents(_ action: Action, at point: CGPoint?) throws -> [CGEvent] {
+    static func keyboardEvents(_ action: Action) throws -> [CGEvent] {
         func keyboard(_ code: CGKeyCode, _ units: [UInt16] = []) throws -> [CGEvent] {
             try [true, false].map { down in
                 guard let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
                 else { throw Failure.input }
-                if !units.isEmpty { e.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units) }
+                if !units.isEmpty {
+                    e.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                }
                 return e
             }
         }
@@ -212,8 +270,12 @@ import ApplicationServices
         case .key(let name):
             guard let code = Action.keyCodes[name] else { throw Failure.input }
             return try keyboard(code)
-        default: break
+        default: throw Failure.input
         }
+    }
+
+    private func inputEvents(_ action: Action, at point: CGPoint?) throws -> [CGEvent] {
+        if point == nil { return try Self.keyboardEvents(action) }
         guard let point, target.frame.contains(point),
             let move = CGEvent(
                 mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)
@@ -226,7 +288,8 @@ import ApplicationServices
                 for type in [CGEventType.leftMouseDown, .leftMouseUp] {
                     guard
                         let e = CGEvent(
-                            mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+                            mouseEventSource: nil, mouseType: type, mouseCursorPosition: point,
+                            mouseButton: .left)
                     else { throw Failure.input }
                     e.setIntegerValueField(.mouseEventClickState, value: Int64(index))
                     events.append(e)

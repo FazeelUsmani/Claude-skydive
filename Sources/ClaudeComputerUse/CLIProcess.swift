@@ -15,6 +15,8 @@ enum CLIProcess {
         process.arguments = arguments
         process.currentDirectoryURL = directory
         process.environment = [
+            // Claude Code needs the local account name to locate its existing macOS sign-in.
+            "USER": NSUserName(),
             "HOME": files.homeDirectoryForCurrentUser.path,
             "TMPDIR": directory.path, "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
             "LANG": "en_US.UTF-8", "DISABLE_AUTOUPDATER": "1",

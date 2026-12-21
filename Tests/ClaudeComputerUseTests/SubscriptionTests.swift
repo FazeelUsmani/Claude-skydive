@@ -83,6 +83,21 @@ struct SubscriptionTests {
         }
     }
 
+    @Test func subscriptionUsageNoticeDoesNotHideTheReviewedProposal() throws {
+        let events = """
+        {"type":"system","subtype":"ui_invalidate"}
+        {"type":"system","subtype":"init"}
+        {"type":"assistant","message":{"content":[{"type":"text","text":"proposal"}]}}
+        {"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}
+
+        """
+        let output = try Data(events.utf8) + stream(capture)
+        var messages = Messages(task: "Mock draft")
+        let (_, calls) = try messages.receive(Subscription.decode(output), screen: screen, hasImage: false)
+        #expect(calls.count == 1 && calls.first?.action == .screenshot)
+        #expect(throws: Failure.invalid) { try Subscription.decode(Data(events.utf8)) }
+    }
+
     func withFixture(_ script: String, test: (URL) async throws -> Void) async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try ("#!/bin/sh\nset -eu\n" + script).write(to: url, atomically: true, encoding: .utf8)
@@ -96,6 +111,7 @@ struct SubscriptionTests {
         try await withFixture(
             """
             test -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}"
+            test "${USER:-}" = "$(/usr/bin/id -un)"
             case "$*" in
             *"auth status --json"*) echo '\(signedIn)'; exit 0 ;;
             *"Mock draft"*) exit 4 ;;

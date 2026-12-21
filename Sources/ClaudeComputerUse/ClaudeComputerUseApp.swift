@@ -3,24 +3,24 @@ import SwiftUI
 @main struct ClaudeComputerUseApp: App {
     @ViewState private var model = Console(openDemo: CommandLine.arguments.contains("--sandbox-demo"))
     @ViewState private var overlay = StatusPanel()
+    private let title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        ?? "Claude Computer Use"
 
     var body: some Scene {
-        Window("Claude Computer Use", id: "main") {
+        Window(Text(verbatim: title), id: "main") {
             Workspace(model: model)
-                .frame(minWidth: 920, minHeight: 650)
+                .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
                 .onAppear {
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate()
                 }
                 .onChange(of: model.session?.active, initial: true) { _, running in
                     if running == true, let s = model.session {
-                        overlay.show(s)
+                        let label = model.selected?.app.localizedName ?? "Selected app"
+                        overlay.show(s, context: model.live ? "Live • " + label : "Sandbox")
                     } else {
                         overlay.hide()
                     }
-                }
-                .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-                    model.expire(at: .now)
                 }
                 .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification))
             { _ in close() }

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 
 @MainActor protocol Driver {
@@ -13,6 +13,16 @@ extension Driver {
 }
 
 enum Phase: Equatable { case send, review, working, done, stopped, failed }
+enum StopReason: Equatable {
+    case manual, timeout
+
+    var label: String {
+        switch self {
+        case .manual: "Stopped"
+        case .timeout: "Stopped — review timed out"
+        }
+    }
+}
 
 /// One main-actor transition per explicit approval. No timer or response can approve a step.
 @Observable @MainActor final class Session {
@@ -20,13 +30,18 @@ enum Phase: Equatable { case send, review, working, done, stopped, failed }
     private(set) var paused = false
     private(set) var ticket = UUID()
     private(set) var image: Data?
+    private(set) var preview: NSImage?
     private(set) var events: [String] = []
     private(set) var answer = ""
     private(set) var turns = 0
     private(set) var tokens = 0
     private(set) var screenshots = 0
     private(set) var error: String?
-    private(set) var lastInteraction = ContinuousClock.now
+    static let timeoutSeconds = 120
+    private let now: () -> ContinuousClock.Instant
+    private(set) var lastInteraction: ContinuousClock.Instant
+    private(set) var secondsRemaining = Session.timeoutSeconds
+    private(set) var stopReason: StopReason?
     private var queue: [Call] = []
     private var messages: Messages
     private let driver: Driver
@@ -34,15 +49,45 @@ enum Phase: Equatable { case send, review, working, done, stopped, failed }
 
     var action: Action? { queue.first?.action }
     var active: Bool { phase == .send || phase == .review || phase == .working }
+    var awaitingReview: Bool { !paused && (phase == .send || phase == .review) }
+    var warningActive: Bool { active && secondsRemaining <= 30 }
     var screen: Screen { driver.screen }
 
-    init(task: String, driver: Driver) {
+    init(task: String, driver: Driver, now: @escaping () -> ContinuousClock.Instant = { .now }) {
+        self.now = now
+        lastInteraction = now()
         self.driver = driver
         messages = Messages(task: task)
     }
 
+    // The timer drives the display. Check the same monotonic deadline synchronously
+    // at decision points so a delayed timer cannot revive an expired approval.
+    @discardableResult func updateCountdown(at time: ContinuousClock.Instant? = nil) -> Bool {
+        guard active else { return false }
+        let elapsed = max(.zero, lastInteraction.duration(to: time ?? now()))
+        guard elapsed < .seconds(Self.timeoutSeconds) else {
+            stop(.timeout)
+            return false
+        }
+        secondsRemaining = Self.timeoutSeconds - Int(elapsed.components.seconds)
+        return true
+    }
+
+    private func renew(at time: ContinuousClock.Instant) {
+        ticket = UUID()
+        lastInteraction = time
+        secondsRemaining = Self.timeoutSeconds
+    }
+
+    func continueReviewing(_ id: UUID) {
+        let time = now()
+        guard id == ticket, awaitingReview, updateCountdown(at: time) else { return }
+        renew(at: time)
+        events.append("Review extended • approval required")
+    }
+
     func pause() {
-        guard active, !paused else { return }
+        guard !paused, updateCountdown() else { return }
         paused = true
         ticket = UUID()
         // An already dispatched request may finish. Cancel local work before its final input check.
@@ -51,39 +96,54 @@ enum Phase: Equatable { case send, review, working, done, stopped, failed }
     }
 
     func resume() {
-        guard active, paused else { return }
+        let time = now()
+        guard paused, updateCountdown(at: time) else { return }
         paused = false
-        ticket = UUID()
-        lastInteraction = .now
+        renew(at: time)
         events.append("Resumed • review required")
     }
 
-    func stop() {
+    func stop() { stop(.manual) }
+
+    func blockAccess(_ reason: Failure) {
+        guard active else { return }
         work?.cancel()
-        finish(.stopped, "Stopped")
+        error = reason.message
+        finish(.failed, "Session blocked")
+    }
+
+    private func stop(_ reason: StopReason) {
+        guard active else { return }
+        work?.cancel()
+        stopReason = reason
+        finish(.stopped, reason.label)
     }
 
     private func finish(_ state: Phase, _ event: String) {
         phase = state
+        secondsRemaining = 0
         paused = false
         ticket = UUID()
         messages = Messages(task: "")
-        if state != .done || !(driver is Sandbox) { image = nil }
+        if state != .done || !(driver is Sandbox) {
+            image = nil
+            preview = nil
+        }
         queue = []
         if state != .done { answer = "" }
         events.append(event)
     }
 
     @discardableResult func approve(_ id: UUID) -> Task<Void, Never>? {
-        guard id == ticket, !paused, phase == .review || phase == .send else { return nil }
-        ticket = UUID()
-        lastInteraction = .now
+        let time = now()
+        guard id == ticket, awaitingReview, updateCountdown(at: time) else { return nil }
+        renew(at: time)
         phase = .working
         let approved = ticket
         work = Task {
             defer { work = nil }
             // Even a brief pause before dispatch expires this approval.
-            guard phase == .working else { return }
+            guard phase == .working, updateCountdown() else { return }
             if ticket != approved {
                 phase = action == nil ? .send : .review
                 return
@@ -92,10 +152,12 @@ enum Phase: Equatable { case send, review, working, done, stopped, failed }
                 try Task.checkCancellation()
                 if let call = queue.first {
                     let data = try await driver.perform(call.action)
-                    guard phase == .working else { return }
+                    guard phase == .working, updateCountdown() else { return }
                     if call.action == .screenshot {
                         guard let data, !data.isEmpty, data.count <= 4_500_000 else { throw Failure.capture }
                         image = data
+                        preview = NSImage(data: data)
+                        if driver is Live, preview?.isValid != true { throw Failure.capture }
                         screenshots += 1
                     } else if data != nil {
                         throw Failure.invalid
@@ -107,7 +169,7 @@ enum Phase: Equatable { case send, review, working, done, stopped, failed }
                 } else {
                     guard turns < 10 else { throw Failure.limit }
                     try await driver.prepareToSend()
-                    guard phase == .working else { return }
+                    guard phase == .working, updateCountdown() else { return }
                     guard ticket == approved else {
                         phase = .send
                         return
@@ -116,7 +178,7 @@ enum Phase: Equatable { case send, review, working, done, stopped, failed }
                     events.append("Request \(turns) • \(screenshots) \(screenshots == 1 ? "image" : "images")")
                     let data = try await driver.call(messages.request(screen: screen))
                     try Task.checkCancellation()
-                    guard phase == .working else { return }
+                    guard phase == .working, updateCountdown() else { return }
                     (answer, queue) = try messages.receive(data, screen: screen, hasImage: image != nil)
                     tokens = messages.tokens
                     if queue.isEmpty {
@@ -128,7 +190,7 @@ enum Phase: Equatable { case send, review, working, done, stopped, failed }
                     }
                 }
             } catch {
-                guard phase == .working else { return }
+                guard phase == .working, updateCountdown() else { return }
                 if ticket != approved && error is CancellationError && action != nil {
                     phase = .review
                 } else {

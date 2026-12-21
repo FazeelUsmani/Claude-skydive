@@ -1,10 +1,18 @@
-# Claude Computer Use for macOS
+# Claude Skydive — supervised computer use for macOS
 
-A native SwiftUI app for supervising Claude in **one Mac window**. Review every capture, upload, click and keystroke. Pause or stop from the main window or the floating panel, even when another app has focus.
+**Claude Computer Use** is a native SwiftUI app for supervising a computer-use agent in **one Mac window**. Inspect the target and proposed action together. Review each capture, upload and input operation. Pause or stop from the main window or the floating panel while another app has focus.
 
-**Start in Sandbox.** The built-in checklist runs offline with no sign-in, privacy permissions or paid usage. Live integrations are experimental. This independent, MIT-licensed project is unaffiliated with Anthropic.
+**Try Sandbox first.** The scripted checklist runs offline without accounts, permissions or paid usage. The project includes an Anthropic computer-use API client, an experimental Claude Code connection, a ScreenCaptureKit window executor and a local evaluation suite. Requires macOS 14+ and Swift 6. Independent, [MIT-licensed](LICENSE) project. No affiliation with or endorsement by Anthropic or any AI lab.
 
-![A synthetic checklist with the proposed click circled in red and the task awaiting review](docs/sandbox.png)
+> **One supervised TextEdit run passed.** On macOS 27.3, the operator used TextEdit-only **Ask First** access, verified focus, reviewed a click and approved typing `Hello from Claude Skydive.` The operator saw the exact text in both the live document and the local preview. Earlier attempts were blocked. Live mode remains experimental. See [the run, earlier failures and open questions](VERIFICATION.md).
+
+That live run took six app requests. The operator reviewed three distinct TextEdit captures containing only test content and sent them to Anthropic. Later requests can resend earlier images. A separate macOS direct screen and audio access prompt disappeared during interaction. The choice was not observed, so the run cannot establish which setting was necessary.
+
+[Offline evaluation guide](docs/EVALUATION.md) · [Contribute](CONTRIBUTING.md) · [Report a security concern](SECURITY.md)
+
+![Dark appearance showing the simulated trip checklist, proposed click, activity and review controls](docs/sandbox.png)
+
+[View the offline start screen in light appearance](docs/start.png). Both examples use generated data and predate the review timer.
 
 ## Build and run
 
@@ -22,17 +30,29 @@ scripts/claude-computer-use run
 
 To keep the app in Applications, quit it, run `open -R ".build/Claude Computer Use.app"` from the repository and drag the revealed bundle to Applications. Open that copy going forward. Local builds use ad-hoc signing. Choose a stable location before setting up permissions. There is no notarized binary, login item, background agent or auto-updater.
 
+**Keep a separate development copy** with `scripts/claude-computer-use dev`. It builds and verifies `.build/Claude Computer Use Dev.app` without opening it or replacing the regular app. Its bundle ID is `local.claudecomputeruse.desktop.development`. Use Sandbox without granting access. Existing live permissions may not carry over to a different identity or a rebuilt ad-hoc binary.
+
+**Testing Ask First alongside an authorized build?** Use only `scripts/claude-computer-use ask-first`. It creates `.build/Claude Computer Use Ask First.app` with the separate identifier `local.claudecomputeruse.desktop.askfirst`. It leaves the regular and Dev bundles in place and launches nothing. Repeating a build command replaces its own variant. Keep authorized bundles outside directories you might clean.
+
 ### Try a task without an account
 
-1. Click **Start demo** if the demo is not already waiting for review. Choose **Simulate reply**, then **Simulate step** to draw the checklist.
+1. Click **Start demo** if the demo is not already waiting for review. Choose **Simulate reply**, then **Simulate step** to capture the simulated checklist in memory.
 2. Simulate the next reply. The red ring marks the proposed click. Pause and resume using either window. The click remains pending until you approve it.
-3. Step through the click, typing, Return and verification capture. Simulate the final reply to see the updated list. **Stop** ends a run and discards its image. **New task** resets the workspace.
+3. Step through the click, typing, Return and verification capture. Simulate the final reply to finish. During a run, **Stop** ends the task and clears the preview. **New task** resets the workspace.
 
 The demo uses a scripted model and a drawing in memory. It never lists other windows, captures a display or posts input to another app.
 
+### Take more time to review
+
+The main window, expanded preview and floating panel show the time left before automatic stop. The two-minute timer starts with the task and restarts on each approval or **Resume**. It keeps counting while paused and while a request is in progress. A warning appears at 30 seconds remaining.
+
+While a decision is pending, choose **Continue reviewing** in the main window or expanded preview for a fresh two minutes. This keeps the same preview and proposed step, clears any checkmark and invalidates the old approval. It sends nothing and performs no action. For a live upload, check **I reviewed this step** again and choose **Send to Anthropic** separately.
+
+At expiry, **Stopped — review timed out** appears in the status and activity history. Pending steps, approvals and the session preview are discarded. Start a **New task** to try again. Manual **Stop** shows **Stopped**. A request already sent may still be billed.
+
 ## Choose a live connection
 
-Use **Live • Claude → Account** or **Permissions & setup**. The choice stays fixed for a run. There is no automatic switch between plans and API billing.
+Choose **Live • Claude** and select a connection in the sidebar or **Permissions & setup**. The choice stays fixed for a run. There is no automatic switch between plans and API billing.
 
 | Choice | Setup | How actions arrive |
 | --- | --- | --- |
@@ -41,11 +61,11 @@ Use **Live • Claude → Account** or **Permissions & setup**. The choice stays
 
 ### Claude subscription
 
-Use a trusted installation of [Claude Code](https://code.claude.com/docs/en/setup). Open Claude Code to sign in with your Claude account. Check your plan, usage limits, extra usage settings and eligibility for CLI print mode before continuing. Do not enter a subscription password or OAuth token in this app.
+Use a trusted installation of [Claude Code](https://code.claude.com/docs/en/setup). Open Claude Code to sign in with your own Claude account. Check [plan access](https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan), [usage credits](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans) and [Claude Code terms](https://code.claude.com/docs/en/legal-and-compliance) before using CLI print mode. Do not enter a subscription password or OAuth token in this app. The app does not convert a subscription into API access.
 
 Setup looks for an executable at `~/.local/bin/claude`, `/opt/homebrew/bin/claude` or `/usr/local/bin/claude`, in that order. **Installed** only means the executable was found. After each send approval, the app runs `claude auth status --json` with restricted settings. It requires a signed-in first-party Claude.ai session reporting Pro, Max, Team or Enterprise. Missing fields, unsupported flags, an API login or a plan the app cannot verify block the request. A recognized plan alone does not guarantee availability or included usage.
 
-The CLI integration requires stream JSON, safe and restricted modes, strict MCP configuration, tool disabling, noninteractive denial of permission requests and session persistence controls. See [the exact options](Sources/ClaudeComputerUse/Subscription.swift). The local CLI help was checked on version 2.1.352. **Account access, live CLI responses and billing have only been simulated.** If your plan or CLI does not support this integration, use Sandbox or explicitly choose the API route.
+The CLI integration requires stream JSON, safe and restricted modes, strict MCP configuration, tool disabling, noninteractive denial of permission requests and session persistence controls. See [the exact options](Sources/ClaudeComputerUse/Subscription.swift). A live text-only Max request was verified with Claude Code 2.1.352. Other plans and billing remain unverified. If your plan or CLI does not support this integration, use Sandbox or explicitly choose the API route.
 
 ### Anthropic API key
 
@@ -63,24 +83,39 @@ The build helper unsets API credentials for its own process. Finder may not inhe
 
 Use an isolated, disposable Mac account or VM with no sensitive data, notifications or saved sign-ins. **Live input affects real applications.** Start with an empty TextEdit document. Keep it visible, stationary and unobstructed.
 
-Open **Permissions & setup**. Click **Request** only for features you choose to use. macOS controls consent in **System Settings → Privacy & Security**. Add the specific app bundle if necessary. Quit, reopen the same copy and refresh after changes. Moving or rebuilding an ad-hoc signed app can require removing and re-adding it.
+Open **Permissions & setup**. Click **Request** only for features you choose to use. macOS controls consent in **System Settings → Privacy & Security**. Use **Show this app in Finder** to locate the running copy. Close the setup sheet with **Done** before quitting. An open sheet can prevent Quit & Reopen from terminating the old process. Reopen that same copy and refresh after changes. Moving or rebuilding an ad-hoc signed app can require renewed consent.
 
 | Permission | Purpose |
 | --- | --- |
 | Screen Recording or Screen & System Audio Recording | Required for live work. Lists window metadata locally on refresh and captures the selected window on approval. No system audio capture. |
-| Accessibility | Required for live work. Checks focus and posts individually approved input. |
+| Accessibility (System & App Protection Override on macOS 27.3) | Required for live work. Checks focus and posts individually approved input. Limit control to the target app where supported. |
 | Microphone | Optional dictation of a task draft. |
 | Speech Recognition | Optional on-device transcription. Requires support for the Mac and locale. |
+
+### Ask First for one app
+
+1. With Screen Recording already available, close setup. In **Live**, refresh the list and select a safe window. Verify the app name, bundle identifier and window. For TextEdit the identifier is `com.apple.TextEdit`. No Claude account or task is needed for this check.
+2. If the target already has access, choose **Check focus**. Otherwise, **Request access** asks macOS about the displayed app only. Permission applies to the application, potentially including other documents. The executor remains bound to the selected window. Check the system prompt and decline any unexpected scope. Stay with **Ask First**. There is no need to enable control of all applications.
+3. **Awaiting permission** lasts at most 60 seconds of monotonic time. The app rechecks without prompting. **Check decision** ends the wait immediately. A negative result can mean a pending, dismissed or denied prompt. **Cancel wait** stops local monitoring. Dismiss any remaining system dialog separately. Neither a late response nor a successful grant starts a task.
+4. After consent, choose **Check focus** yourself. This can activate the target. Verify the result before proceeding. Changing the selection, refreshing the list, losing access or invalidating the window requires fresh verification. A successful check cannot approve a capture, upload or input.
+
+**Compatibility.** Per-app requests require macOS 27.3 or later and a build with the target-specific Accessibility symbols (tested with Swift 6.4.4 and the macOS 27.3 SDK). On older macOS versions the app can check pre-existing Accessibility trust but cannot request scoped consent. On macOS 27.3+, a build compiled without the target check blocks live use. No version falls back to requesting all-app access. The successful TextEdit case establishes access during one run. How long a temporary grant lasts and when macOS prompts again remain unverified. Use Sandbox if scoped consent is unavailable.
 
 **Dictate** edits the draft. It stops on loss of focus or after 30 seconds. Review and edit the text before sending. There is no cloud speech fallback. Revoke unused permissions in System Settings.
 
 ## Supervise a live task
 
-1. Enter a short task. Refresh the window list and choose a non-sensitive window. The assistant and several sensitive apps are excluded. The list cannot guarantee safety.
+1. Enter a short task. Refresh the window list and choose a non-sensitive window. The assistant and several sensitive apps are excluded. The list cannot guarantee safety. Select **Check focus** to activate the target and check its identity and keyboard focus locally. This step takes no image, sends no request and posts no input. It does change the active application. Return to the assistant to read the result.
 2. Choose **Review live task**. Verify the target, account and cost. Check **I reviewed this step** and press **Send to Anthropic**. The first request contains the task and window dimensions, with no screenshot.
 3. Choose **Capture locally** only when safe. The entire selected window can appear, even covered content. Expand the preview. **Send to Anthropic** requires a separate decision. Stop if anything is private. There is no redaction.
-4. Check the actual window and the proposed input. **Allow input once** focuses the target and posts one operation. The preview can be stale. A page can try to mislead Claude. Reject unsafe or unintended sends, purchases, deletions, permission changes and commands by stopping.
+4. Check the actual window and the proposed input. **Allow input once** attempts one operation after fresh checks. Confirm the intended field has the caret. A focused field can change within the same window and the preview can be stale. A page can try to mislead Claude. Stop on unexpected sends, purchases, deletions, permission changes or commands.
 5. Use the floating status to return to the main window. **Pause** expires the current approval. **Resume** restores review without approving an action. A dispatched request may still finish and be billed. **Stop** cancels pending work and ignores late replies. Neither control can undo posted input. Verify the result yourself.
+
+### If the app blocks input
+
+Check the failure message before trying again. For missing control access, verify the exact target in Privacy & Security. For a window mismatch, bring that window forward, dismiss sheets, place the caret manually, keep the window stationary and refresh the target list. Release modifier keys and mouse buttons. Try **Check focus** before starting a new task. Stop if the identity remains uncertain. A successful check does not authorize later input.
+
+For a specific proposed click, select the same stationary target in a new setup, complete **Check focus**, then expand **Check pointer location**. Enter the original X and Y in image pixels from the top left, within the displayed ranges. **Check point** activates the window and asks macOS which window would receive the click. Return to the assistant to read the result. It takes no image, sends no request and creates no input events. The result applies only at that moment. A mouse-ignoring overlay can still hide content visually. Inspect the target yourself before approving any input.
 
 ## What leaves the Mac and what it costs
 
@@ -95,13 +130,14 @@ Open **Permissions & setup**. Click **Request** only for features you choose to 
 - One window scaled to at most 1200 × 800 pixels. Focus, movement, resizing, obstruction, held modifiers, secure fields reported by macOS or missing accessibility data may block input. The checks cannot detect every change or prevent effects outside the target.
 - Screenshot, pointer move, single or double left click, vertical scrolling up to 15 lines, single-line text up to 200 UTF-16 units, Return, Tab, Space, BackSpace, Escape and arrows. No hotkeys, dragging, clipboard or shell.
 - Up to 10 approved model turns and 30 action proposals per run, 4.5 MB per image and under 24 MB per request. API replies allow up to five actions and 1,024 output tokens. The CLI route accepts a single JSON proposal. Unsupported responses end the run.
-- Sessions stop after two minutes without approval or resume. Hiding or minimizing the app, sleep and switching out of the user session clear the run. Stay present throughout.
+- Stay present throughout the two-minute review window. Hiding or minimizing the app, sleep and switching out of the user session clear the run.
 
 ## Development
 
 ```sh
 scripts/claude-computer-use test
 scripts/claude-computer-use build
+scripts/claude-computer-use benchmark
 ```
 
-See [verification and known gaps](VERIFICATION.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md) and the [MIT license](LICENSE).
+For research on human intervention, action validation and target changes, start with the [offline evaluation guide](docs/EVALUATION.md). It covers reproducible fixtures, metrics and the limits of a scripted model. See [verification and known gaps](VERIFICATION.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md) and the [MIT license](LICENSE).
