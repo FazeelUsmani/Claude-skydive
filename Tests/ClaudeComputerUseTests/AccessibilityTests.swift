@@ -118,6 +118,52 @@ struct AccessibilityTests {
         try await Task.sleep(for: .milliseconds(85))
     }
 
+    @Test func firstRunChecklistAtMinimumSize() async throws {
+        _ = NSApplication.shared
+        let model = Console(openDemo: true)
+        let session = try #require(model.session)
+        let size = WorkspaceLayout.minimum
+        let window = LayoutTestWindow(
+            contentRect: CGRect(origin: .zero, size: size),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: Workspace(model: model))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(180))
+
+        // Exercise the visible buttons in the compact layout. Events stay inside this window.
+        let approval = CGPoint(x: size.width - 85, y: size.height - 48)
+        let pause = CGPoint(x: size.width - 135, y: 36)
+        let trailing = CGPoint(x: size.width - 55, y: 36)
+        try #require(!model.live && session.phase == .send && session.turns == 0)
+        try await click(window, approval)
+        try #require(session.action == .screenshot && session.image == nil)
+        try await click(window, approval)
+        try #require(session.phase == .send && session.screenshots == 1)
+        try await click(window, approval)
+        let pending = Action.click(Pixel(x: 155, y: 225), count: 1)
+        try #require(session.action == pending)
+        try await click(window, pause)
+        try #require(session.paused)
+        try await click(window, approval)
+        try await click(window, pause)
+        try #require(!session.paused && session.action == pending && session.turns == 2)
+        for _ in 0..<5 { try await click(window, approval) }
+        try #require(session.phase == .done && session.turns == 3 && session.screenshots == 2)
+        #expect(session.answer.contains("Pack for the coast"))
+
+        try await click(window, trailing) // New task
+        try #require(model.session == nil && !model.live)
+        try await click(window, CGPoint(x: size.width - 85, y: size.height - 30)) // Start demo
+        let next = try #require(model.session)
+        try #require(next !== session && next.turns == 0)
+        try await click(window, approval)
+        try await click(window, approval)
+        try #require(next.preview != nil)
+        try await click(window, trailing) // Stop
+        #expect(next.stopReason == .manual && next.preview == nil && next.image == nil)
+    }
+
     @Test func resizeDuringReviewPreservesPauseResumeStop() async throws {
         _ = NSApplication.shared
         let console = Console(openDemo: true)

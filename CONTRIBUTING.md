@@ -24,6 +24,27 @@ All app sources live in [Sources/ClaudeComputerUse](Sources/ClaudeComputerUse). 
 | Mac input | `Live`, `WindowGuard` | Keep identity, permission, foreground, field, point and cancellation checks immediately before delivery. Refuse ambiguous targets. |
 | Offline fixtures and speech | `Sandbox`, `Dictation` | Keep generated content independent of real capture and input. Keep recording optional and explicit. |
 
+## Refresh the README screenshots
+
+Use a logged-in Mac with a graphical session. [PreviewTests](Tests/ClaudeComputerUseTests/PreviewTests.swift) draws the actual SwiftUI workspace into an offscreen bitmap at twice the layout size. The checklist is synthetic. This path does not read the display, send input to another app or call Claude.
+
+Run the preview suite and inspect the four files in `.build` before copying them. Confirm that the launcher is waiting for the first reply, the red ring is on the reminder field, the compact warning reads **0:30** and the completed list shows **Pack for the coast**. Leave all desktop images and live previews out of the repository.
+
+```sh
+CLAUDE_COMPUTER_USE_DEMO_PREVIEWS=1 scripts/claude-computer-use test
+```
+
+After a successful run and visual review, from the project root run
+
+```sh
+cp .build/launch.png docs/start.png
+cp .build/review.png docs/sandbox.png
+cp .build/warning.png .build/finished.png docs/
+python3 scripts/check-doc-pngs
+```
+
+The checker uses the Python 3 standard library. It requires all four files, verifies the PNG structure and chunk checksums and rejects EXIF and text chunks. Keep the README descriptions in sync with the controls.
+
 ## Before a pull request
 
 - Follow the [verification guide](VERIFICATION.md). Include exact commands, OS and Swift versions, passed and skipped tests and any failures. For session or UI changes, run the window and preview suite. For performance claims, include the benchmark conditions and distributions on comparable builds.

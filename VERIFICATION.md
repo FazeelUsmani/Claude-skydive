@@ -2,6 +2,39 @@
 
 **One supervised live TextEdit case passed.** The operator confirmed the result directly in TextEdit. The automated tests below exercise separate offline fixtures. They do not run Claude or measure how often a live task will succeed.
 
+## First run from public GitHub
+
+On an Apple silicon Mac running macOS 27.3 with Apple Command Line Tools and Swift 6.4.4 already installed, we checked out public `main` at `8e23041`. The GitHub ZIP matched all 51 tracked files byte for byte. The public README and both linked PNGs also matched the checkout by SHA-256. The old click screenshot omitted the timer. The start screenshot showed the idle sandbox, which differs from the launcher's first review. The [updated examples](README.md#try-a-task-without-an-account) use offscreen SwiftUI views and synthetic content.
+
+| First-run check | Result |
+| --- | --- |
+| Fresh clone, `scripts/claude-computer-use run` | Built in 38.82 s and opened the offline demo. |
+| Extracted ZIP, `./Build and Run.command` from a path containing spaces | Built in 37.84 s and opened the app. The script ran from the shell. Finder double-click and browser quarantine behavior remain untested. |
+| Both bundles | Property lists and strict ad-hoc signatures verified. The linker warned about two optional toolchain search paths. Times above are single Swift build reports. |
+| Packaged sandbox, through the macOS accessibility interface | **Continue reviewing** restored 120 seconds with zero simulated requests. Pause hid approval and Resume returned to the pending capture. Eight approvals reached **Finished**, three simulated requests and the simulator’s confirmation that it added “Pack for the coast”. |
+| Restart and Stop | **New task → Start demo** returned to zero requests. Stop during capture review removed the approval and preview and reported **Stopped**. The sidebar showed the grammatical error “1 simulated requests”. |
+
+No privacy settings changed, no desktop content was captured and no Claude request was made. We did not test installation on a Mac without developer tools, moving the app to Applications, other OS versions, spoken VoiceOver or keyboard-only navigation.
+
+The unmodified checkout passed 79 distinct offline test functions across the [four runs](#reproduce-locally). The default run passed 68 and skipped 11. The control and preview run passed 77 and skipped two. All 14 background control cases passed within one parameterized test. The two filtered runs covered real-time expiry and the release benchmark. The warning first appeared at 90.120 s and expiry at 120.126 s. Using the [benchmark method](#earlier-review-timer-performance), the sandbox measured 11.148 ms p50 and 15.241 ms p95. Redrawing a 2040 × 1448 review bitmap took 33.686 ms p50 and 46.848 ms p95.
+
+The [new compact walkthrough](Tests/ClaudeComputerUseTests/AccessibilityTests.swift) exercises all eight approvals at 760 × 540 points, clicks the approval area while paused, resumes, starts again and stops with an image pending. The [preview test](Tests/ClaudeComputerUseTests/PreviewTests.swift) verifies the launch, click, warning and finished states and decodes the generated PNGs to check dimensions. The [PNG checker](scripts/check-doc-pngs) requires all four documentation images and rejects EXIF and text chunks.
+
+**Intermittent result.** One repeat of the expanded UI suite failed in `passThroughAndInteractiveOverlaysAtReviewedPoint` with `pointerUnavailable`. The original failure did not identify which window check failed. Five isolated reruns passed. Three full diagnostic reruns found the expected native hits and matching synthetic target metadata. Temporary diagnostics were removed. The pointer guard and its test are unchanged. The cause remains unresolved.
+
+### Final offline rerun with the new walkthrough
+
+| Suite | Passed | Failed | Skipped | Test time |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 68 | 0 | 12 | 0.411 s |
+| Controls and previews | 78 | 0 | 2 | 13.136 s |
+| Filtered review expiry | 1 | 0 | 0 | 120.160 s |
+| Filtered release benchmark | 1 | 0 | 0 | 2.031 s |
+
+All 80 distinct functions passed across these runs, including the overlay check. The warning and stop were first observed at 90.120 s and 120.087 s. The eight-step sandbox took 11.893 ms p50 and 13.973 ms p95 across 30 timed iterations after three warm-ups. This measures immediate scripted approvals and excludes human review and provider latency.
+
+The [preview regeneration command](CONTRIBUTING.md#refresh-the-readme-screenshots) separately passed 69 tests and skipped 11. It reproduced all four PNGs byte for byte on this Mac. Each contained only IHDR, sRGB, IDAT and IEND chunks. The checker rejected four forbidden metadata samples and six malformed PNGs in memory.
+
 ## Live result reported by the operator
 
 The operator used the Ask First build from local development revision `8e421fc` on macOS 27.3. The tested Git tree for `Sources` starts with `65afee6f7c22`, which can be compared with `git rev-parse HEAD:Sources`. The live run used a real unsaved TextEdit document with synthetic content. The documentation images are generated sandbox examples. No live screenshots or provider transcripts are included.
@@ -113,13 +146,13 @@ python3 scripts/check-doc-pngs
 | With AppKit controls, including all 14 first-click cases | 53 | 0 | 2 |
 | Pointer suite repeated five times | 5 each run | 0 | 0 |
 
-The control run repeats the default suite. The detached preview renderer and performance benchmark were left off for this diagnostic. The pointer suite covers the native panel transition, invalid or stale metadata, wrong and unavailable hits, image pixel validation, scaling and simulated secondary display offsets. No real capture, provider request or cross-process input ran during those checks. Both documentation PNGs pass the strict check. A separate clean source export built successfully and passed plist lint and strict ad-hoc signature verification.
+The control run repeats the default suite. The preview renderer and performance benchmark were left off for this diagnostic. The pointer suite covers the native panel transition, invalid or stale metadata, wrong and unavailable hits, image pixel validation, scaling and simulated secondary display offsets. No real capture, provider request or cross-process input ran during those checks. The two documentation PNGs at the time passed the strict check. A separate clean source export built successfully and passed plist lint and strict ad-hoc signature verification.
 
 For a separately authorized live check, select an empty, stationary TextEdit window in the corrected build. Verify existing grants first. Run **Check focus**, then **Check pointer location → Check point** for (290, 200) if within range. Expect the exact point to be verified with no input. Stop on any mismatch. Any subsequent real click, screenshot sharing or typing trial needs separate authorization. Replacing an ad-hoc build can invalidate the existing grants.
 
 ## Reproduce locally
 
-Run `python3 scripts/check-doc-pngs` to verify the documentation images offline with Python 3’s standard library. The check validates PNG chunk framing and CRCs and rejects every EXIF or text chunk, including dimensions-only EXIF. Run it after updating either generated example.
+Run `python3 scripts/check-doc-pngs` to verify the documentation images offline with Python 3’s standard library. The check validates PNG chunk framing and CRCs and rejects every EXIF or text chunk, including dimensions-only EXIF. Run it after updating any [generated example](CONTRIBUTING.md#refresh-the-readme-screenshots).
 
 The reference system ran macOS 27.3 on Apple silicon with Swift 6.4.4, Swift Testing 2503 and Apple Command Line Tools. The deployment target is macOS 14. These commands use local fixtures and Apple frameworks. They require no third-party downloads, credentials, privacy grants or provider requests.
 
@@ -130,7 +163,7 @@ CLAUDE_COMPUTER_USE_WALL_CLOCK=1 scripts/claude-computer-use test
 scripts/claude-computer-use benchmark
 ```
 
-The last three commands need a logged-in graphical session. Leave the temporary windows inactive. Mouse events stay within the test process. Keyboard events go directly to a test text view. Detached SwiftUI surfaces render generated data to PNGs under `.build/`. No test captures the display or sends global input. The third command also repeats the default tests. The table reports the isolated [two-minute timer check](#reproduce-the-timer-check).
+The last three commands need a logged-in graphical session. Leave the temporary windows inactive. Mouse events stay within the test process. Keyboard events go directly to a test text view. Offscreen SwiftUI surfaces render generated data to PNGs under `.build/`. No test captures the display or sends global input. The third command also repeats the default tests. The table reports the isolated [two-minute timer check](#reproduce-the-timer-check).
 
 ## Earlier UI and benchmark baseline
 

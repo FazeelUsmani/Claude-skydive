@@ -1,26 +1,16 @@
 # Claude Skydive — supervised computer use for macOS
 
-**Claude Computer Use** is a native SwiftUI app for supervising a computer-use agent in **one Mac window**. Inspect the target and proposed action together. Review each capture, upload and input operation. Pause or stop from the main window or the floating panel while another app has focus.
+**Claude Computer Use** is a native SwiftUI app that lets you review a Claude agent’s next action in one Mac window. Inspect the proposed click or text, approve each capture and upload separately, and pause or stop from the main window or floating panel.
 
-**Try Sandbox first.** The scripted checklist runs offline without accounts, permissions or paid usage. The project includes an Anthropic computer-use API client, an experimental Claude Code connection, a ScreenCaptureKit window executor and a local evaluation suite. Requires macOS 14+ and Swift 6. Independent, [MIT-licensed](LICENSE) project. No affiliation with or endorsement by Anthropic or any AI lab.
+**Start offline.** Add a reminder to a simulated trip checklist. No account, API key, privacy permissions or paid usage are needed. The demo draws its own window in memory and never controls other apps.
 
-> **One supervised TextEdit run passed.** On macOS 27.3, the operator used TextEdit-only **Ask First** access, verified focus, reviewed a click and approved typing `Hello from Claude Skydive.` The operator saw the exact text in both the live document and the local preview. Earlier attempts were blocked. Live mode remains experimental. See [the run, earlier failures and open questions](VERIFICATION.md).
-
-That live run took six app requests. The operator reviewed three distinct TextEdit captures containing only test content and sent them to Anthropic. Later requests can resend earlier images. A separate macOS direct screen and audio access prompt disappeared during interaction. The choice was not observed, so the run cannot establish which setting was necessary.
-
-[Offline evaluation guide](docs/EVALUATION.md) · [Contribute](CONTRIBUTING.md) · [Report a security concern](SECURITY.md)
-
-![Dark appearance showing the simulated trip checklist, proposed click, activity and review controls](docs/sandbox.png)
-
-[View the offline start screen in light appearance](docs/start.png). Both examples use generated data and predate the review timer.
+[Try the demo](#build-and-run) · [Live setup](#choose-a-live-connection) · [Privacy and costs](#what-leaves-the-mac-and-what-it-costs) · [Test results](VERIFICATION.md) · [Contribute](CONTRIBUTING.md)
 
 ## Build and run
 
-You need macOS 14 or later, Swift 6, SwiftPM, Swift Testing and the macOS SDK. Recent Apple Command Line Tools or Xcode provide these. There are no third-party Swift packages. The app does not install developer tools or Claude Code.
+You’ll need **macOS 14 or later** and Apple Command Line Tools or Xcode with Swift 6, SwiftPM, Swift Testing and the macOS SDK. This is a source build with no third-party Swift packages. The helper installs nothing.
 
-**From Finder** download the source ZIP from GitHub, extract it, review the scripts and double-click **Build and Run.command**. It builds a locally signed app in `.build` and opens the sandbox demo. If macOS blocks the downloaded script, use the source checkout below. No security settings need to be disabled.
-
-**From Terminal** use a fresh checkout.
+**From Terminal**, run these commands in a directory where you want to keep the project.
 
 ```sh
 git clone https://github.com/FazeelUsmani/Claude-skydive.git
@@ -28,31 +18,44 @@ cd Claude-skydive
 scripts/claude-computer-use run
 ```
 
-To keep the app in Applications, quit it, run `open -R ".build/Claude Computer Use.app"` from the repository and drag the revealed bundle to Applications. Open that copy going forward. Local builds use ad-hoc signing. Choose a stable location before setting up permissions. There is no notarized binary, login item, background agent or auto-updater.
+**From Finder**, choose **Code → Download ZIP** on GitHub, extract the ZIP, review the scripts and double-click **Build and Run.command** in the extracted folder. If macOS blocks the downloaded script, use the Terminal checkout above. Leave macOS security settings enabled.
 
-**Keep a separate development copy** with `scripts/claude-computer-use dev`. It builds and verifies `.build/Claude Computer Use Dev.app` without opening it or replacing the regular app. Its bundle ID is `local.claudecomputeruse.desktop.development`. Use Sandbox without granting access. Existing live permissions may not carry over to a different identity or a rebuilt ad-hoc binary.
-
-**Testing Ask First alongside an authorized build?** Use only `scripts/claude-computer-use ask-first`. It creates `.build/Claude Computer Use Ask First.app` with the separate identifier `local.claudecomputeruse.desktop.askfirst`. It leaves the regular and Dev bundles in place and launches nothing. Repeating a build command replaces its own variant. Keep authorized bundles outside directories you might clean.
+Both paths build `.build/Claude Computer Use.app` and open the offline demo. Wait for **Build complete!** in Terminal. If the build fails, check `swift --version` and `xcrun --show-sdk-path` before troubleshooting the app.
 
 ### Try a task without an account
 
-1. Click **Start demo** if the demo is not already waiting for review. Choose **Simulate reply**, then **Simulate step** to capture the simulated checklist in memory.
-2. Simulate the next reply. The red ring marks the proposed click. Pause and resume using either window. The click remains pending until you approve it.
-3. Step through the click, typing, Return and verification capture. Simulate the final reply to finish. During a run, **Stop** ends the task and clears the preview. **New task** resets the workspace.
+On the [first review screen](docs/start.png), look for **Ready to send**, **Simulation • Nothing leaves this Mac** and **0 simulated requests**. The launcher starts the two-minute review timer immediately. If you opened the app directly, choose **Sandbox → Start demo**. If it already timed out, choose **New task → Start demo**.
 
-The demo uses a scripted model and a drawing in memory. It never lists other windows, captures a display or posts input to another app.
+1. Choose **Simulate reply**, then **Simulate step** to generate the first checklist image.
+2. Choose **Simulate reply** again. The red ring marks the proposed click. Try **Pause** and **Resume**. The click should still be waiting for your review.
+3. Choose **Simulate step** four times, reviewing the click, the text “Pack for the coast”, Return and the final capture in turn.
+4. Choose **Simulate reply** to finish. Look for **Finished**, **3 simulated requests** and the new item at the top of the [completed checklist](docs/finished.png).
+
+![Dark sandbox showing a proposed click on Add a reminder, a two-minute countdown, Continue reviewing, Pause and Stop](docs/sandbox.png)
+
+All four screenshots show the app’s SwiftUI workspace with generated data. The [offline evaluation guide](docs/EVALUATION.md) lists the expected result of each of the eight approvals.
 
 ### Take more time to review
 
-The main window, expanded preview and floating panel show the time left before automatic stop. The two-minute timer starts with the task and restarts on each approval or **Resume**. It keeps counting while paused and while a request is in progress. A warning appears at 30 seconds remaining.
+The main window, expanded preview and floating panel show the time left before automatic stop. The two-minute timer starts with the task and restarts on each approval or **Resume**. It keeps counting while paused and while a request is in progress. A [warning appears at 30 seconds remaining](docs/warning.png).
 
 While a decision is pending, choose **Continue reviewing** in the main window or expanded preview for a fresh two minutes. This keeps the same preview and proposed step, clears any checkmark and invalidates the old approval. It sends nothing and performs no action. For a live upload, check **I reviewed this step** again and choose **Send to Anthropic** separately.
 
-At expiry, **Stopped — review timed out** appears in the status and activity history. Pending steps, approvals and the session preview are discarded. Start a **New task** to try again. Manual **Stop** shows **Stopped**. A request already sent may still be billed.
+**Stop** ends the task immediately and shows **Stopped**. If the timer expires, the status and activity history show **Stopped — review timed out**. Both paths discard pending steps, approvals and the session preview. Choose **New task** to try again. A live request already sent may still be billed.
+
+### Keep the app in Applications
+
+This step is optional. Quit the app, run `open -R ".build/Claude Computer Use.app"` from the repository and drag the revealed bundle to Applications. Open that copy going forward. Local builds use ad-hoc signing. Choose a stable location before setting up permissions. There is no notarized binary, login item, background agent or auto-updater.
 
 ## Choose a live connection
 
-Choose **Live • Claude** and select a connection in the sidebar or **Permissions & setup**. The choice stays fixed for a run. There is no automatic switch between plans and API billing.
+**Live mode is experimental.** It uses ScreenCaptureKit and macOS input services. Both connections can send data to Anthropic and incur costs. Read [what leaves the Mac](#what-leaves-the-mac-and-what-it-costs) before connecting.
+
+> **One supervised TextEdit run passed.** On macOS 27.3, the operator used TextEdit-only **Ask First** access, verified focus, reviewed a click and approved typing `Hello from Claude Skydive.` The operator saw the exact text in both the live document and the local preview. Earlier attempts were blocked. See [the run, earlier failures and open questions](VERIFICATION.md).
+
+That live run took six app requests. The operator reviewed three distinct TextEdit captures containing only test content and sent them to Anthropic. Later requests can resend earlier images. A separate macOS direct screen and audio access prompt disappeared during interaction. The choice was not observed, so the run cannot establish which setting was necessary.
+
+End any demo and choose **New task**. Choose **Live • Claude** and select a connection in the sidebar or **Permissions & setup**. The choice stays fixed for a run. There is no automatic switch between plans and API billing.
 
 | Choice | Setup | How actions arrive |
 | --- | --- | --- |
@@ -134,6 +137,10 @@ For a specific proposed click, select the same stationary target in a new setup,
 
 ## Development
 
+**Keep a separate development copy** with `scripts/claude-computer-use dev`. It builds and verifies `.build/Claude Computer Use Dev.app` without opening it or replacing the regular app. Its bundle ID is `local.claudecomputeruse.desktop.development`. Use Sandbox without granting access. Existing live permissions may not carry over to a different identity or a rebuilt ad-hoc binary.
+
+**Testing Ask First alongside an authorized build?** Use only `scripts/claude-computer-use ask-first`. It creates `.build/Claude Computer Use Ask First.app` with the separate identifier `local.claudecomputeruse.desktop.askfirst`. It leaves the regular and Dev bundles in place and launches nothing. Repeating a build command replaces its own variant. Keep authorized bundles outside directories you might clean.
+
 ```sh
 scripts/claude-computer-use test
 scripts/claude-computer-use build
@@ -141,3 +148,5 @@ scripts/claude-computer-use benchmark
 ```
 
 For research on human intervention, action validation and target changes, start with the [offline evaluation guide](docs/EVALUATION.md). It covers reproducible fixtures, metrics and the limits of a scripted model. See [verification and known gaps](VERIFICATION.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md) and the [MIT license](LICENSE).
+
+Claude Skydive is an independent project with no affiliation with or endorsement by Anthropic or any AI lab.

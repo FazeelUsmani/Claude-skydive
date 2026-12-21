@@ -38,7 +38,7 @@ def check(data):
 
 if __name__ == "__main__":
     docs = Path(__file__).resolve().parents[1] / "docs"
-    paths = {docs / "start.png", docs / "sandbox.png"}
+    paths = {docs / name for name in ("start.png", "sandbox.png", "warning.png", "finished.png")}
     paths.update(p for p in docs.rglob("*") if p.suffix.lower() == ".png")
     failed = False
     for path in sorted(paths):
