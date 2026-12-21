@@ -1,16 +1,22 @@
 # Claude Skydive — supervised computer use for macOS
 
-**Claude Computer Use** is a native SwiftUI app that lets you review a Claude agent’s next action in one Mac window. Inspect the proposed click or text, approve each capture and upload separately, and pause or stop from the main window or floating panel.
+**Claude Computer Use** is a native SwiftUI app for supervising Claude in one Mac window. See the proposed click or text before you approve it. Pause or stop from the main window or floating panel.
 
-**Start offline.** Add a reminder to a simulated trip checklist. No account, API key, privacy permissions or paid usage are needed. The demo draws its own window in memory and never controls other apps.
+[Build and run](#build-and-run) · [Offline demo](#try-a-task-without-an-account) · [Live setup](#choose-a-live-connection) · [Mac permissions](#set-up-macos-privacy-access) · [Test results](VERIFICATION.md) · [Contribute](CONTRIBUTING.md)
 
-[Try the demo](#build-and-run) · [Live setup](#choose-a-live-connection) · [Privacy and costs](#what-leaves-the-mac-and-what-it-costs) · [Test results](VERIFICATION.md) · [Contribute](CONTRIBUTING.md)
+![Claude Computer Use in dark mode. A red ring marks a proposed click on Add a reminder. Pause, Stop and Continue reviewing remain visible.](docs/sandbox.png)
+
+*The offline sandbox waits for your approval. All screenshots in this guide show the app’s SwiftUI views with generated data. Select an image to enlarge it or [browse the screenshots](docs).*
 
 ## Build and run
 
-You’ll need **macOS 14 or later** and Apple Command Line Tools or Xcode with Swift 6, SwiftPM, Swift Testing and the macOS SDK. This is a source build with no third-party Swift packages. The helper installs nothing.
+**Start offline.** The checklist demo needs no account, API key, privacy permissions or paid usage. It draws the checklist in memory and never controls other apps.
 
-**From Terminal**, run these commands in a directory where you want to keep the project.
+Use **macOS 14 or later** with Apple Command Line Tools or Xcode providing Swift 6, SwiftPM, Swift Testing and the macOS SDK. This is a source build with no third-party Swift packages. The helper installs nothing. If you’re unsure about your tools, check `swift --version` and `xcrun --show-sdk-path` in Terminal.
+
+### Option A · Terminal
+
+Open Terminal in a directory where you want to keep the project. Use a fresh checkout to avoid replacing an existing locally signed copy.
 
 ```sh
 git clone https://github.com/FazeelUsmani/Claude-skydive.git
@@ -18,30 +24,44 @@ cd Claude-skydive
 scripts/claude-computer-use run
 ```
 
-**From Finder**, choose **Code → Download ZIP** on GitHub, extract the ZIP, review the scripts and double-click **Build and Run.command** in the extracted folder. If macOS blocks the downloaded script, use the Terminal checkout above. Leave macOS security settings enabled.
+### Option B · Finder
 
-Both paths build `.build/Claude Computer Use.app` and open the offline demo. Wait for **Build complete!** in Terminal. If the build fails, check `swift --version` and `xcrun --show-sdk-path` before troubleshooting the app.
+1. On GitHub, choose **Code → Download ZIP** and extract the archive.
+2. Open the extracted folder, review the scripts and double-click **Build and Run.command**.
+3. If macOS blocks the downloaded script, leave security settings enabled and use the Terminal checkout above.
+
+Both launchers build `.build/Claude Computer Use.app`. Wait for **Build complete!** and the demo window. The launcher opens the first review immediately. Opening the app directly later shows the sandbox home screen.
 
 ### Try a task without an account
 
-On the [first review screen](docs/start.png), look for **Ready to send**, **Simulation • Nothing leaves this Mac** and **0 simulated requests**. The launcher starts the two-minute review timer immediately. If you opened the app directly, choose **Sandbox → Start demo**. If it already timed out, choose **New task → Start demo**.
+| Opening the app directly | Starting with the launcher |
+| --- | --- |
+| ![Sandbox home with Start demo, the Sandbox and Live selector and Permissions and setup](docs/welcome.png) | ![Ready to send with zero simulated requests, a two-minute timer and Simulate reply](docs/start.png) |
+| Select **Sandbox → Start demo**. | Check for **Simulation • Nothing leaves this Mac** and **0 simulated requests**. |
 
-1. Choose **Simulate reply**, then **Simulate step** to generate the first checklist image.
-2. Choose **Simulate reply** again. The red ring marks the proposed click. Try **Pause** and **Resume**. The click should still be waiting for your review.
-3. Choose **Simulate step** four times, reviewing the click, the text “Pack for the coast”, Return and the final capture in turn.
-4. Choose **Simulate reply** to finish. Look for **Finished**, **3 simulated requests** and the new item at the top of the [completed checklist](docs/finished.png).
+If the timer has already expired, choose **New task → Start demo**.
 
-![Dark sandbox showing a proposed click on Add a reminder, a two-minute countdown, Continue reviewing, Pause and Stop](docs/sandbox.png)
+1. Choose **Simulate reply**. The next step is **Capture window** and the sidebar shows **1 simulated request**.
+2. Choose **Simulate step** to generate the first checklist image, then **Simulate reply**. Look for the red ring on **Add a reminder** in the screenshot at the top of this page.
+3. Try **Pause** and **Resume**. The proposed click should still be waiting for your review.
+4. Choose **Simulate step** four times. Review the click, the text “Pack for the coast”, Return and the final capture in turn.
+5. Choose **Simulate reply** to finish. Verify the new item at the top of the list and **3 simulated requests**.
 
-All four screenshots show the app’s SwiftUI workspace with generated data. The [offline evaluation guide](docs/EVALUATION.md) lists the expected result of each of the eight approvals.
+| First simulated reply | Finished checklist |
+| --- | --- |
+| ![Capture window awaiting review after one simulated request](docs/capture.png) | ![Pack for the coast appears above Check train times and Book a room after three simulated requests](docs/finished.png) |
+
+The [offline evaluation guide](docs/EVALUATION.md) lists the expected result of each of the eight approvals.
 
 ### Take more time to review
 
-The main window, expanded preview and floating panel show the time left before automatic stop. The two-minute timer starts with the task and restarts on each approval or **Resume**. It keeps counting while paused and while a request is in progress. A [warning appears at 30 seconds remaining](docs/warning.png).
+The timer shows the time left in the main window, expanded preview and floating panel. It starts at two minutes and restarts on each approval or **Resume**. It keeps counting while paused and during requests.
 
-While a decision is pending, choose **Continue reviewing** in the main window or expanded preview for a fresh two minutes. This keeps the same preview and proposed step, clears any checkmark and invalidates the old approval. It sends nothing and performs no action. For a live upload, check **I reviewed this step** again and choose **Send to Anthropic** separately.
+![Compact layout with a Stopping soon warning, 30 seconds left and Continue reviewing](docs/warning.png)
 
-**Stop** ends the task immediately and shows **Stopped**. If the timer expires, the status and activity history show **Stopped — review timed out**. Both paths discard pending steps, approvals and the session preview. Choose **New task** to try again. A live request already sent may still be billed.
+**Continue reviewing** gives you another two minutes while a decision is pending. It keeps the preview, clears any checkmark and invalidates the previous approval. It sends nothing and performs no action. For a live upload, check **I reviewed this step** again and choose **Send to Anthropic** separately.
+
+**Stop** ends the task immediately and shows **Stopped**. If the timer expires, the status and activity history show **Stopped — review timed out**. Both discard pending steps, approvals and the session preview. Choose **New task** to start over. A live request already sent may still be billed.
 
 ### Keep the app in Applications
 
@@ -49,18 +69,14 @@ This step is optional. Quit the app, run `open -R ".build/Claude Computer Use.ap
 
 ## Choose a live connection
 
-**Live mode is experimental.** It uses ScreenCaptureKit and macOS input services. Both connections can send data to Anthropic and incur costs. Read [what leaves the Mac](#what-leaves-the-mac-and-what-it-costs) before connecting.
+**Live mode is optional and experimental.** Both connections can send data to Anthropic and incur costs. Read [what leaves the Mac](#what-leaves-the-mac-and-what-it-costs) before connecting.
 
-> **One supervised TextEdit run passed.** On macOS 27.3, the operator used TextEdit-only **Ask First** access, verified focus, reviewed a click and approved typing `Hello from Claude Skydive.` The operator saw the exact text in both the live document and the local preview. Earlier attempts were blocked. See [the run, earlier failures and open questions](VERIFICATION.md).
+End any demo and choose **New task**. Select **Live • Claude** in the sidebar, then open **Permissions & setup** at the bottom left. Pick one connection. The choice stays fixed for the run. There is no automatic switch between subscription and API billing.
 
-That live run took six app requests. The operator reviewed three distinct TextEdit captures containing only test content and sent them to Anthropic. Later requests can resend earlier images. A separate macOS direct screen and audio access prompt disappeared during interaction. The choice was not observed, so the run cannot establish which setting was necessary.
-
-End any demo and choose **New task**. Choose **Live • Claude** and select a connection in the sidebar or **Permissions & setup**. The choice stays fixed for a run. There is no automatic switch between plans and API billing.
-
-| Choice | Setup | How actions arrive |
-| --- | --- | --- |
-| Claude subscription (experimental) | Sign in separately to a supported Claude plan in the official Claude Code CLI. | The CLI receives a reviewed prompt and returns one proposed action in JSON. The app validates and presents it for approval. |
-| Anthropic API key | Provide an API key with access to Claude Sonnet 4.6 and computer use. API billing is separate. | The Messages API returns computer-use tool calls. The app validates the full batch before offering each step. |
+| Claude subscription | Anthropic API key |
+| --- | --- |
+| ![Subscription tab with Claude Code installed and screen access still required](docs/subscription.png) | ![API tab with an empty secure field and Screen Recording required](docs/api.png) |
+| Sign in separately to a supported plan in Claude Code. The CLI returns one proposal at a time. | Use a key with access to Claude Sonnet 4.6 and computer use. API billing is separate. The app validates the complete batch of proposed actions. |
 
 ### Claude subscription
 
@@ -84,35 +100,57 @@ The build helper unsets API credentials for its own process. Finder may not inhe
 
 ## Set up macOS privacy access
 
-Use an isolated, disposable Mac account or VM with no sensitive data, notifications or saved sign-ins. **Live input affects real applications.** Start with an empty TextEdit document. Keep it visible, stationary and unobstructed.
+Use an isolated Mac account or VM without sensitive documents, notifications or saved sign-ins. **Live input affects real apps.** The following examples use simulated permission states and a fictional **Sample Editor**. The walkthrough stops at the first review without sending a request.
 
-Open **Permissions & setup**. Click **Request** only for features you choose to use. macOS controls consent in **System Settings → Privacy & Security**. Use **Show this app in Finder** to locate the running copy. Close the setup sheet with **Done** before quitting. An open sheet can prevent Quit & Reopen from terminating the old process. Reopen that same copy and refresh after changes. Moving or rebuilding an ad-hoc signed app can require renewed consent.
+### Identify the right copy and enable screen access
 
-| Permission | Purpose |
-| --- | --- |
-| Screen Recording or Screen & System Audio Recording | Required for live work. Lists window metadata locally on refresh and captures the selected window on approval. No system audio capture. |
-| Accessibility (System & App Protection Override on macOS 27.3) | Required for live work. Checks focus and posts individually approved input. Limit control to the target app where supported. |
-| Microphone | Optional dictation of a task draft. |
-| Speech Recognition | Optional on-device transcription. Requires support for the Mac and locale. |
+1. In **Permissions & setup**, scroll to **Show this app in Finder**. Check the exact path of **Claude Computer Use**. The separate **Claude** app and old build copies have different identities.
+2. If you choose to use Live, select **Request** beside **Screen Recording**. In **System Settings → Privacy & Security → Screen & System Audio Recording** (called **Screen Recording** on some versions), verify the exact app. Access allows window listing and reviewed captures. This app does not record system audio.
+3. Close the setup sheet with **Done**. If macOS requires a restart of the app, quit and reopen that same copy, then choose **Refresh** in setup. Confirm **Screen Recording** shows **Allowed**. If it still says **Required**, verify the path again. Moving or rebuilding an ad-hoc signed app can invalidate access.
+
+![Scrolled setup sheet showing Show this app in Finder, the two optional voice permissions, Privacy and Security, Refresh and Done](docs/voice.png)
+
+**Voice is optional.** Leave **Microphone** and **Speech Recognition** off for a typed task. For dictation, request both in the sheet and choose **Dictate** in the task sidebar. On-device recognition requires a supported Mac and locale. Dictation stops on loss of focus or after 30 seconds. Review the draft before sending. There is no cloud speech fallback.
+
+### Select a target window
+
+Close setup. Open an empty TextEdit document and keep it stationary, visible and unobstructed. In **Live**, use the circular arrow beside **Choose window** to refresh the list. Select the blank document. Verify its title, app and bundle identifier. For TextEdit, expect `com.apple.TextEdit`.
+
+![Sample Editor selected under Target window with the app name, bundle ID, Request access and Check focus controls visible](docs/target.png)
 
 ### Ask First for one app
 
-1. With Screen Recording already available, close setup. In **Live**, refresh the list and select a safe window. Verify the app name, bundle identifier and window. For TextEdit the identifier is `com.apple.TextEdit`. No Claude account or task is needed for this check.
-2. If the target already has access, choose **Check focus**. Otherwise, **Request access** asks macOS about the displayed app only. Permission applies to the application, potentially including other documents. The executor remains bound to the selected window. Check the system prompt and decline any unexpected scope. Stay with **Ask First**. There is no need to enable control of all applications.
-3. **Awaiting permission** lasts at most 60 seconds of monotonic time. The app rechecks without prompting. **Check decision** ends the wait immediately. A negative result can mean a pending, dismissed or denied prompt. **Cancel wait** stops local monitoring. Dismiss any remaining system dialog separately. Neither a late response nor a successful grant starts a task.
-4. After consent, choose **Check focus** yourself. This can activate the target. Verify the result before proceeding. Changing the selection, refreshing the list, losing access or invalidating the window requires fresh verification. A successful check cannot approve a capture, upload or input.
+**Accessibility** appears as **System & App Protection Override** on the tested macOS 27.3 system. The general status alone cannot establish access to the selected app. The app checks keyboard focus and input separately.
+
+1. If access already exists, choose **Check focus**. Otherwise, choose **Request access** for the displayed app only. Check the macOS prompt and keep the scope at **Ask First** for that app. Decline unexpected scope. Access can cover other documents in the same app. The executor remains bound to the selected window.
+2. The app waits up to 60 seconds. **Check decision** ends the wait and checks once. A negative result can mean pending, dismissed or denied. **Cancel wait** ends local monitoring. Dismiss any remaining system dialog separately.
+3. After **Access detected**, choose **Check focus** yourself. This may activate the target. Return to the assistant and look for **Window and focus verified. No input sent.** No Claude account, task, image or request is needed for this check.
+
+| Waiting for a decision | Access detected |
+| --- | --- |
+| ![Awaiting permission for Sample Editor with Cancel wait and Check decision](docs/awaiting.png) | ![Access detected and Check focus available before any task can start](docs/access.png) |
+
+![Verified local focus in the sample editor. The task is ready to review, with no input sent.](docs/focus.png)
+
+Changing targets, refreshing the window list, losing access or invalidating the window requires fresh verification. A successful focus check cannot approve a capture, upload or input.
 
 **Compatibility.** Per-app requests require macOS 27.3 or later and a build with the target-specific Accessibility symbols (tested with Swift 6.4.4 and the macOS 27.3 SDK). On older macOS versions the app can check pre-existing Accessibility trust but cannot request scoped consent. On macOS 27.3+, a build compiled without the target check blocks live use. No version falls back to requesting all-app access. The successful TextEdit case establishes access during one run. How long a temporary grant lasts and when macOS prompts again remain unverified. Use Sandbox if scoped consent is unavailable.
 
-**Dictate** edits the draft. It stops on loss of focus or after 30 seconds. Review and edit the text before sending. There is no cloud speech fallback. Revoke unused permissions in System Settings.
-
 ## Supervise a live task
 
-1. Enter a short task. Refresh the window list and choose a non-sensitive window. The assistant and several sensitive apps are excluded. The list cannot guarantee safety. Select **Check focus** to activate the target and check its identity and keyboard focus locally. This step takes no image, sends no request and posts no input. It does change the active application. Return to the assistant to read the result.
-2. Choose **Review live task**. Verify the target, account and cost. Check **I reviewed this step** and press **Send to Anthropic**. The first request contains the task and window dimensions, with no screenshot.
-3. Choose **Capture locally** only when safe. The entire selected window can appear, even covered content. Expand the preview. **Send to Anthropic** requires a separate decision. Stop if anything is private. There is no redaction.
-4. Check the actual window and the proposed input. **Allow input once** attempts one operation after fresh checks. Confirm the intended field has the caret. A focused field can change within the same window and the preview can be stale. A page can try to mislead Claude. Stop on unexpected sends, purchases, deletions, permission changes or commands.
-5. Use the floating status to return to the main window. **Pause** expires the current approval. **Resume** restores review without approving an action. A dispatched request may still finish and be billed. **Stop** cancels pending work and ignores late replies. Neither control can undo posted input. Verify the result yourself.
+1. Enter a short, non-sensitive task for the verified target. For a blank test document, try `Type “Hello from Claude Skydive.” in this blank document.` The assistant and several sensitive apps are excluded from the list. You are responsible for verifying the selected window.
+2. Choose **Review live task**. Confirm the target, task, connection and cost. At this point you can **Stop** without sending anything.
+
+![The first live review for a fictional blank editor shows No window captured, zero requests, an unchecked confirmation and a disabled Send to Anthropic button](docs/send.png)
+
+3. To proceed, check **I reviewed this step** and choose **Send to Anthropic**. The first request contains the task and window dimensions with no screenshot.
+4. Choose **Capture locally** only when safe. The entire selected window can appear, even covered content. Expand the preview. **Send to Anthropic** requires a separate decision. Stop if anything is private. There is no redaction. Later sends can include earlier approved images again.
+5. Check the actual window and the proposed input. **Allow input once** attempts one operation after fresh checks. Confirm the intended field has the caret. A focused field can change within the same window and the preview can be stale. A page can try to mislead Claude. Stop on unexpected sends, purchases, deletions, permission changes or commands.
+6. Use the floating status to return to the main window. **Pause** expires the current approval. **Resume** restores review without approving an action. **Stop** cancels pending work and ignores late replies. Neither control can undo posted input. Verify the result yourself.
+
+> **One supervised TextEdit run passed.** On macOS 27.3, the operator used TextEdit-only **Ask First** access, verified focus, reviewed a click and approved typing `Hello from Claude Skydive.` The operator saw the exact text in both the live document and the local preview. Earlier attempts were blocked. See [the run, earlier failures and open questions](VERIFICATION.md).
+
+That live run took six app requests. The operator reviewed three distinct TextEdit captures containing only test content and sent them to Anthropic. Later requests can resend earlier images. A separate macOS direct screen and audio access prompt disappeared during interaction. The choice was not observed, so the run cannot establish which setting was necessary.
 
 ### If the app blocks input
 

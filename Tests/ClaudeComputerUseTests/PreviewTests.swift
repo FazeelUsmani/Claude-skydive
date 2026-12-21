@@ -32,12 +32,11 @@ import Testing
         _ = NSApplication.shared
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent(".build")
-        let model = Console()
-        func render(_ label: String, width: Int = 1020, height: Int = 724, dark: Bool = false) throws {
+        func renderView(_ label: String, _ view: some View, width: Int, height: Int, dark: Bool) throws {
             let size = CGSize(width: width, height: height)
             let host = NSHostingView(
                 rootView:
-                    Workspace(model: model).frame(width: size.width, height: size.height)
+                    view.frame(width: size.width, height: size.height)
                     .environment(\.colorScheme, dark ? .dark : .light)
                     .environment(\.appearsActive, true)
                     .environment(\.displayScale, 2))
@@ -64,13 +63,20 @@ import Testing
             #expect(bytes.count > 10000)
             #expect(host.bounds.size == size)
         }
+        let model = Console()
+        func render(_ label: String, width: Int = 1020, height: Int = 724, dark: Bool = false) throws {
+            try renderView(label, Workspace(model: model), width: width, height: height, dark: dark)
+        }
         try render("sandbox")
         try render("compact", width: 760, height: 540, dark: true)
         model.start()
         let session = try #require(model.session)
         try #require(!model.live && session.phase == .send && session.turns == 0)
         try render("launch")
-        for _ in 0..<3 { await session.approve(session.ticket)?.value }
+        await session.approve(session.ticket)?.value
+        try #require(session.action == .screenshot && session.turns == 1)
+        try render("capture")
+        for _ in 0..<2 { await session.approve(session.ticket)?.value }
         try #require(session.action == .click(Pixel(x: 155, y: 225), count: 1))
         try render("review", dark: true)
         try render("review-small", width: 760, height: 540)
@@ -96,5 +102,51 @@ import Testing
         model.provider = .api
         model.prompt = String(repeating: "Synthetic task. ", count: 150)
         try render("api-setup", dark: true)
+
+        // Draw the real setup views with a mock permission service and a scripted
+        // driver. No system prompt, window lookup, focus change or provider call.
+        let fixture = ConsentFixture()
+        fixture.recording = false
+        let setup = await fixture.console()
+        setup.reset()
+        for provider in [Provider.subscription, .api] {
+            setup.provider = provider
+            setup.refreshAccess()
+            try #require(setup.sessionKey.isEmpty && !setup.access.recording && !setup.access.voiceReady)
+            try renderView(
+                provider == .subscription ? "subscription" : "api",
+                PermissionsView(model: setup).background(Color(nsColor: .windowBackgroundColor)),
+                width: 540, height: 490, dark: false)
+        }
+
+        setup.provider = .subscription
+        setup.refreshAccess()
+        try renderView("voice", PermissionsView(model: setup).defaultScrollAnchor(.bottom)
+            .background(Color(nsColor: .windowBackgroundColor)), width: 540, height: 490, dark: false)
+
+        fixture.recording = true
+        let sample = await fixture.console()
+        sample.prompt = "Type “Hello from Claude Skydive.” in this blank document."
+        sample.refreshAccess()
+        func walkthrough(_ label: String) throws {
+            try renderView(label, Workspace(model: sample), width: 1020, height: 724, dark: false)
+        }
+        try #require(sample.canRequestControl && !sample.canStart)
+        try walkthrough("target")
+        sample.requestControl(sample.controlID)
+        try #require(sample.consent == .awaiting && fixture.prompts == ["example.Editor"])
+        try walkthrough("awaiting")
+        fixture.permitted = true
+        sample.refreshAccess()
+        try #require(sample.consent == .needsFocus && !sample.canStart && fixture.checks == 0)
+        try walkthrough("access")
+        await sample.checkTarget()
+        try #require(sample.canStart && sample.consent == .verified && fixture.checks == 1)
+        try walkthrough("focus")
+        sample.start()
+        let review = try #require(sample.session)
+        try #require(review.phase == .send && review.turns == 0 && review.image == nil)
+        try walkthrough("send")
+        #expect(review.turns == 0 && review.screenshots == 0)
     }
 }

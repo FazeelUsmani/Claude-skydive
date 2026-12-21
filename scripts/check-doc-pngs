@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Check the PNG containers in docs without decoding or rewriting the images."""
+"""Check README screenshot embeds and PNG containers without rewriting images."""
 
+import re
 import struct
 import sys
 import zlib
 from pathlib import Path
+
+WALKTHROUGH = {
+    "sandbox", "start", "capture", "warning", "finished", "welcome", "subscription",
+    "api", "voice", "target", "awaiting", "access", "focus", "send",
+}
 
 
 def check(data):
@@ -38,9 +44,14 @@ def check(data):
 
 if __name__ == "__main__":
     docs = Path(__file__).resolve().parents[1] / "docs"
-    paths = {docs / name for name in ("start.png", "sandbox.png", "warning.png", "finished.png")}
+    readme = (docs.parent / "README.md").read_text(encoding="utf-8")
+    embeds = set(re.findall(r"!\[[^\]\n]+\]\(docs/([\w-]+)\.png\)", readme))
+    missing = WALKTHROUGH - embeds
+    if missing:
+        print(f"FAIL missing inline README images with alt text: {sorted(missing)}", file=sys.stderr)
+    paths = {docs / f"{name}.png" for name in WALKTHROUGH | embeds}
     paths.update(p for p in docs.rglob("*") if p.suffix.lower() == ".png")
-    failed = False
+    failed = bool(missing)
     for path in sorted(paths):
         try:
             check(path.read_bytes())

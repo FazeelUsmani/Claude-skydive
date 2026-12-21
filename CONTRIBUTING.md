@@ -26,24 +26,27 @@ All app sources live in [Sources/ClaudeComputerUse](Sources/ClaudeComputerUse). 
 
 ## Refresh the README screenshots
 
-Use a logged-in Mac with a graphical session. [PreviewTests](Tests/ClaudeComputerUseTests/PreviewTests.swift) draws the actual SwiftUI workspace into an offscreen bitmap at twice the layout size. The checklist is synthetic. This path does not read the display, send input to another app or call Claude.
+Use a logged-in Mac with a graphical session. [PreviewTests](Tests/ClaudeComputerUseTests/PreviewTests.swift) draws SwiftUI views into offscreen bitmaps at twice the layout size. The checklist is synthetic. The setup and first-send views use [ConsentFixture](Tests/ClaudeComputerUseTests/ConsentTests.swift) with a fictional editor, simulated permissions and an empty API field. This path does not read the display, request macOS consent, send input to another app or call Claude.
 
-Run the preview suite and inspect the four files in `.build` before copying them. Confirm that the launcher is waiting for the first reply, the red ring is on the reminder field, the compact warning reads **0:30** and the completed list shows **Pack for the coast**. Leave all desktop images and live previews out of the repository.
+Run the preview suite and inspect the files listed below in `.build` before copying them. Check the initial state, singular request label, click marker, warning and final checklist. Confirm the consent sequence requires a separate focus check and the initial send button is disabled. Leave all desktop images and live previews out of the repository.
 
 ```sh
 CLAUDE_COMPUTER_USE_DEMO_PREVIEWS=1 scripts/claude-computer-use test
 ```
 
-After a successful run and visual review, from the project root run
+After a successful run and visual review, copy only the listed examples from the project root.
 
 ```sh
 cp .build/launch.png docs/start.png
 cp .build/review.png docs/sandbox.png
-cp .build/warning.png .build/finished.png docs/
+cp .build/sandbox.png docs/welcome.png
+cp .build/capture.png .build/warning.png .build/finished.png docs/
+cp .build/subscription.png .build/api.png .build/voice.png docs/
+cp .build/target.png .build/awaiting.png .build/access.png .build/focus.png .build/send.png docs/
 python3 scripts/check-doc-pngs
 ```
 
-The checker uses the Python 3 standard library. It requires all four files, verifies the PNG structure and chunk checksums and rejects EXIF and text chunks. Keep the README descriptions in sync with the controls.
+The checker uses the Python 3 standard library. It requires all 14 walkthrough images to appear inline in the README with alt text, verifies PNG structure and chunk checksums and rejects EXIF and text chunks. Keep the README descriptions in sync with the controls.
 
 ## Before a pull request
 

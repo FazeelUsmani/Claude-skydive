@@ -2,6 +2,43 @@
 
 **One supervised live TextEdit case passed.** The operator confirmed the result directly in TextEdit. The automated tests below exercise separate offline fixtures. They do not run Claude or measure how often a live task will succeed.
 
+## Pointer overlay and first-run walkthrough
+
+**Scope.** This update changes the sidebar's request count, the test harness and the illustrated documentation. The production [window guard](Sources/ClaudeComputerUse/WindowGuard.swift), input executor, approval rules, timers and permission paths are unchanged.
+
+### What failed and what changed
+
+- The original [overlay test](Tests/ClaudeComputerUseTests/PointerTests.swift) proceeded after one matching native hit. In a local stress run with temporary diagnostics, the second cycle failed after the panel was removed. The target’s AppKit frame still matched, but both the native hit and target metadata checks disagreed with the expected window. Another 40-cycle run observed stale ordering immediately after each panel removal and correct ordering later. These observations show why an ordering change alone is insufficient evidence of readiness. The original `pointerUnavailable` report did not record the failing condition, so its precise cause remains unknown.
+- The test now centers the synthetic window at integral coordinates, disables tabbing and establishes the target alone first. At each transition, it requires two consecutive samples with matching target metadata, panel visibility and the expected native hit. A mismatch resets the sequence. A two-second setup deadline reports the stage and match flags. The production check still runs once per assertion. Pass-through must resolve to the target, an interactive overlay must produce `obscured`, and removal must restore the target.
+- A deterministic regression failed against the old single-hit rule and passed with the new readiness check. A separate [sidebar regression](Tests/ClaudeComputerUseTests/SandboxTests.swift) caught the original plural at one request and verifies zero, one, two and three simulated requests plus the live budget. The first simulated reply now reads **1 simulated request**.
+- The [illustrated guide](README.md) embeds the sandbox, setup and initial review views. The fictional editor, mock permissions, empty API field and simulated driver are local test fixtures. The illustrated send review stopped at zero requests and zero captures. No provider sign-in, OS permission prompt or real app control was exercised.
+
+### Offline results on macOS 27.3 with Swift 6.4.4
+
+| Suite | Passed | Failed | Skipped | Time excluding compilation |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 70 | 0 | 12 | 0.430 s |
+| AppKit controls and offscreen previews | 80 | 0 | 2 | 14.775 s |
+| Filtered review expiry | 1 | 0 | 0 | 120.178 s |
+| Filtered release benchmark | 1 | 0 | 0 | 1.803 s |
+
+The [four runs](#reproduce-locally) covered 82 distinct test functions. The timer test first observed the warning at 90.107 s and expiry at 120.117 s. In 30 release samples after three warm-ups, the eight-step scripted task took 10.502 ms p50 and 11.329 ms p95. A 2040 × 1448 review redraw took 32.286 ms p50 and 34.398 ms p95. See the [benchmark method](#earlier-review-timer-performance) for scope.
+
+Two additional runs of the control and preview suite each passed 80 tests with two opt-in skips, in 14.878 s and 14.367 s. All three runs covered 14 background-control cases across the main window and floating panel. The [screenshot command](CONTRIBUTING.md#refresh-the-readme-screenshots) separately passed 71 tests with 11 skips and reproduced all 14 PNGs byte for byte on this Mac. The checker rejected a link-only example, missing alt text, a missing image, four prohibited metadata samples and six malformed PNGs.
+
+The isolated release passed plist lint and strict ad-hoc signature verification. The prior authorized bundles retained their signatures and file hashes. No permission changes, real desktop captures or live requests were part of this run. We did not retest the live TextEdit path, OS consent dialogs, speech recognition or other macOS versions.
+
+The native overlay test passed 50 consecutive repetitions in 15.214 s with first-failure stopping. Each repetition created its own synthetic window and panel. To reproduce on this Command Line Tools setup, leave the temporary windows undisturbed and run the following from the checkout.
+
+```sh
+SWIFT_EXEC_MANIFEST="$PWD/scripts/manifest-compiler" CLAUDE_COMPUTER_USE_CONTROL_TESTS=1 \
+  swift test --manifest-cache local --disable-xctest --no-parallel \
+  --filter passThroughAndInteractiveOverlaysAtReviewedPoint \
+  --maximum-repetitions 50 --repeat-until fail
+```
+
+The native test still depends on an active graphical session. A real obstruction, a Space change or unavailable metadata can still cause a failure. These results do not establish reliability for arbitrary third-party windows or live input.
+
 ## First run from public GitHub
 
 On an Apple silicon Mac running macOS 27.3 with Apple Command Line Tools and Swift 6.4.4 already installed, we checked out public `main` at `8e23041`. The GitHub ZIP matched all 51 tracked files byte for byte. The public README and both linked PNGs also matched the checkout by SHA-256. The old click screenshot omitted the timer. The start screenshot showed the idle sandbox, which differs from the launcher's first review. The [updated examples](README.md#try-a-task-without-an-account) use offscreen SwiftUI views and synthetic content.
@@ -12,15 +49,15 @@ On an Apple silicon Mac running macOS 27.3 with Apple Command Line Tools and Swi
 | Extracted ZIP, `./Build and Run.command` from a path containing spaces | Built in 37.84 s and opened the app. The script ran from the shell. Finder double-click and browser quarantine behavior remain untested. |
 | Both bundles | Property lists and strict ad-hoc signatures verified. The linker warned about two optional toolchain search paths. Times above are single Swift build reports. |
 | Packaged sandbox, through the macOS accessibility interface | **Continue reviewing** restored 120 seconds with zero simulated requests. Pause hid approval and Resume returned to the pending capture. Eight approvals reached **Finished**, three simulated requests and the simulator’s confirmation that it added “Pack for the coast”. |
-| Restart and Stop | **New task → Start demo** returned to zero requests. Stop during capture review removed the approval and preview and reported **Stopped**. The sidebar showed the grammatical error “1 simulated requests”. |
+| Restart and Stop | **New task → Start demo** returned to zero requests. Stop during capture review removed the approval and preview and reported **Stopped**. The sidebar used the plural for one simulated request. The current revision corrects it. |
 
 No privacy settings changed, no desktop content was captured and no Claude request was made. We did not test installation on a Mac without developer tools, moving the app to Applications, other OS versions, spoken VoiceOver or keyboard-only navigation.
 
 The unmodified checkout passed 79 distinct offline test functions across the [four runs](#reproduce-locally). The default run passed 68 and skipped 11. The control and preview run passed 77 and skipped two. All 14 background control cases passed within one parameterized test. The two filtered runs covered real-time expiry and the release benchmark. The warning first appeared at 90.120 s and expiry at 120.126 s. Using the [benchmark method](#earlier-review-timer-performance), the sandbox measured 11.148 ms p50 and 15.241 ms p95. Redrawing a 2040 × 1448 review bitmap took 33.686 ms p50 and 46.848 ms p95.
 
-The [new compact walkthrough](Tests/ClaudeComputerUseTests/AccessibilityTests.swift) exercises all eight approvals at 760 × 540 points, clicks the approval area while paused, resumes, starts again and stops with an image pending. The [preview test](Tests/ClaudeComputerUseTests/PreviewTests.swift) verifies the launch, click, warning and finished states and decodes the generated PNGs to check dimensions. The [PNG checker](scripts/check-doc-pngs) requires all four documentation images and rejects EXIF and text chunks.
+The [new compact walkthrough](Tests/ClaudeComputerUseTests/AccessibilityTests.swift) exercises all eight approvals at 760 × 540 points, clicks the approval area while paused, resumes, starts again and stops with an image pending. The [preview test](Tests/ClaudeComputerUseTests/PreviewTests.swift) verifies the launch, click, warning and finished states and decodes the generated PNGs to check dimensions. At the time, the [PNG checker](scripts/check-doc-pngs) required four documentation images and rejected EXIF and text chunks.
 
-**Intermittent result.** One repeat of the expanded UI suite failed in `passThroughAndInteractiveOverlaysAtReviewedPoint` with `pointerUnavailable`. The original failure did not identify which window check failed. Five isolated reruns passed. Three full diagnostic reruns found the expected native hits and matching synthetic target metadata. Temporary diagnostics were removed. The pointer guard and its test are unchanged. The cause remains unresolved.
+**Intermittent result.** One repeat of the expanded UI suite failed in `passThroughAndInteractiveOverlaysAtReviewedPoint` with `pointerUnavailable`. The original failure did not identify which window check failed. Five isolated reruns passed. Three full diagnostic reruns found the expected native hits and matching synthetic target metadata. Temporary diagnostics were removed. The [subsequent investigation](#pointer-overlay-and-first-run-walkthrough) covers the updated fixture and remaining uncertainty.
 
 ### Final offline rerun with the new walkthrough
 
@@ -37,7 +74,7 @@ The [preview regeneration command](CONTRIBUTING.md#refresh-the-readme-screenshot
 
 ## Live result reported by the operator
 
-The operator used the Ask First build from local development revision `8e421fc` on macOS 27.3. The tested Git tree for `Sources` starts with `65afee6f7c22`, which can be compared with `git rev-parse HEAD:Sources`. The live run used a real unsaved TextEdit document with synthetic content. The documentation images are generated sandbox examples. No live screenshots or provider transcripts are included.
+The operator used the Ask First build from local development revision `8e421fc` on macOS 27.3. The tested Git tree for `Sources` starts with `65afee6f7c22`, which can be checked with `git rev-parse b67b655:Sources` in a full clone. The live run used a real unsaved TextEdit document with synthetic content. The documentation images are generated sandbox examples. No live screenshots or provider transcripts are included.
 
 | Step | Observed outcome |
 | --- | --- |

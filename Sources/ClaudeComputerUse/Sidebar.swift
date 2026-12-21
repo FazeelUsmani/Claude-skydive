@@ -5,6 +5,11 @@ struct Sidebar: View {
     @Binding var setup: Bool
     let compact: Bool
 
+    static func requestSummary(_ turns: Int, live: Bool) -> String {
+        if live { return "\(turns) of 10 requests" }
+        return turns == 1 ? "1 simulated request" : "\(turns) simulated requests"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 14 : 20) {
             HStack(spacing: 11) {
@@ -55,7 +60,7 @@ struct Sidebar: View {
             if let s = model.session {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(
-                        model.live ? "\(s.turns) of 10 requests" : "\(s.turns) simulated requests",
+                        Self.requestSummary(s.turns, live: model.live),
                         systemImage: "arrow.left.arrow.right"
                     ).font(.callout.weight(.semibold))
                     if model.live {

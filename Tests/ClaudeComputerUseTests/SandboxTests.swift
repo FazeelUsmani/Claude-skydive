@@ -6,6 +6,15 @@ import Testing
 @testable import ClaudeComputerUse
 
 @MainActor struct SandboxTests {
+    @Test func requestSummaryDistinguishesOneSimulatedReplyFromTheLiveBudget() {
+        #expect(Sidebar.requestSummary(0, live: false) == "0 simulated requests")
+        #expect(Sidebar.requestSummary(1, live: false) == "1 simulated request")
+        #expect(Sidebar.requestSummary(2, live: false) == "2 simulated requests")
+        #expect(Sidebar.requestSummary(3, live: false) == "3 simulated requests")
+        #expect(Sidebar.requestSummary(1, live: true) == "1 of 10 requests")
+        #expect(Sidebar.requestSummary(10, live: true) == "10 of 10 requests")
+    }
+
     @Test func demoCreatesTwoDistinctSyntheticFramesAndCompletes() async throws {
         let s = Session(task: "Demo", driver: Sandbox())
         await s.approve(s.ticket)?.value

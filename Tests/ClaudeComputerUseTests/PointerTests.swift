@@ -3,6 +3,19 @@ import Testing
 
 @testable import ClaudeComputerUse
 
+private struct OverlayReadiness {
+    let expectedHit: Int
+    private var previousMatch = false
+
+    init(expectedHit: Int) { self.expectedHit = expectedHit }
+
+    mutating func observe(hit: Int, targetMatches: Bool, panelMatches: Bool) -> Bool {
+        let matches = hit > 0 && hit == expectedHit && targetMatches && panelMatches
+        defer { previousMatch = matches }
+        return matches && previousMatch
+    }
+}
+
 @MainActor struct PointerTests {
     private let frame = CGRect(x: 80, y: 120, width: 656, height: 422)
     private let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
@@ -94,19 +107,39 @@ import Testing
         }
     }
 
+    @Test func overlayRequiresStableHitAndMetadataForEachTransition() {
+        let samples: [(hit: Int, target: Bool, panel: Bool)] = [
+            (73, false, true), (73, true, false), (73, true, true),
+            (0, true, true), (73, true, true), (74, true, true),
+            (73, true, true), (73, false, true), (73, true, true),
+            (73, true, false), (73, true, true), (73, true, true),
+        ]
+        for expected in [73, 74] {
+            var readiness = OverlayReadiness(expectedHit: expected)
+            let results = samples.map { sample in
+                readiness.observe(hit: sample.hit, targetMatches: sample.target, panelMatches: sample.panel)
+            }
+            #expect(results.dropLast().allSatisfy { !$0 })
+            #expect(results.last == (expected == 73))
+        }
+    }
+
     // Test the actual Window Server hit without ever creating or posting an event.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["CLAUDE_COMPUTER_USE_CONTROL_TESTS"] == "1"))
     func passThroughAndInteractiveOverlaysAtReviewedPoint() async throws {
         _ = NSApplication.shared
         let screen = try #require(NSScreen.screens.first)
         let visible = screen.visibleFrame
-        let bounds = CGRect(x: visible.maxX - 670, y: visible.minY + 12, width: 656, height: 422)
+        let bounds = CGRect(x: (visible.midX - 328).rounded(), y: (visible.midY - 211).rounded(),
+                            width: 656, height: 422)
         let target = NSWindow(contentRect: bounds, styleMask: .titled, backing: .buffered, defer: false)
         target.animationBehavior = .none
+        target.tabbingMode = .disallowed
         target.setFrame(bounds, display: false)
         target.orderFrontRegardless()
         defer { target.orderOut(nil) }
-        let id = CGWindowID(target.windowNumber)
+        let id = try #require(CGWindowID(exactly: target.windowNumber))
+        try #require(id != kCGNullWindowID)
         let appKitPoint = CGPoint(x: bounds.minX + 290, y: bounds.maxY - 200)
         let frame = CGRect(x: bounds.minX, y: screen.frame.maxY - bounds.maxY, width: 656, height: 422)
         let point = Screen(frame: frame).location(Pixel(x: 290, y: 200))
@@ -119,24 +152,47 @@ import Testing
         panel.level = .floating
         panel.animationBehavior = .none
         panel.ignoresMouseEvents = true
-        panel.orderFrontRegardless()
         defer { panel.orderOut(nil) }
 
-        func waitForHit(_ expected: Int) async throws {
-            for _ in 0..<30 {
-                try await Task.sleep(for: .milliseconds(40))
-                if NSWindow.windowNumber(at: appKitPoint, belowWindowWithWindowNumber: 0) == expected { return }
-            }
-            try #require(NSWindow.windowNumber(at: appKitPoint, belowWindowWithWindowNumber: 0) == expected)
-        }
+        // Window Server ordering, hit testing and metadata can settle on different
+        // turns. Synchronize only the fixture. Never retry the guard being tested.
         let lock = WindowGuard(id: id, pid: getpid(), frame: frame)
-        try await waitForHit(target.windowNumber)
+        let panelID = try #require(CGWindowID(exactly: panel.windowNumber))
+        try #require(panelID != kCGNullWindowID && panelID != id)
+        enum Stage { case targetOnly, passThrough, interactive, removed }
+        func settle(_ stage: Stage) async throws {
+            let expected = stage == .interactive ? panelID : id
+            let shown = stage == .passThrough || stage == .interactive
+            var readiness = OverlayReadiness(expectedHit: Int(expected))
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            var targetMatches = false, panelMatches = false, hitMatches = false
+            repeat {
+                try await Task.sleep(for: .milliseconds(25))
+                let records = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [Object] ?? []
+                targetMatches = lock.matchesWindow(records) && target.frame == bounds
+                let overlays = CGWindowListCopyWindowInfo(.optionIncludingWindow, panelID) as? [Object]
+                let onScreen = overlays?.first?[kCGWindowIsOnscreen as String] as? Bool == true
+                panelMatches = overlays != nil && panel.isVisible == shown && onScreen == shown
+                let hit = NSWindow.windowNumber(at: appKitPoint, belowWindowWithWindowNumber: 0)
+                hitMatches = hit == Int(expected)
+                if readiness.observe(hit: hit, targetMatches: targetMatches, panelMatches: panelMatches) { return }
+            } while ContinuousClock.now < deadline
+            throw OverlayTimeout(stage: "\(stage)", target: targetMatches, panel: panelMatches, hit: hitMatches)
+        }
+        try await settle(.targetOnly)
+        panel.orderFrontRegardless()
+        try await settle(.passThrough)
         #expect(try lock.pointerWindow(at: point) == id)
         panel.ignoresMouseEvents = false
-        try await waitForHit(panel.windowNumber)
+        try await settle(.interactive)
         #expect(throws: Failure.obscured) { try lock.pointerWindow(at: point) }
         panel.orderOut(nil)
-        try await waitForHit(target.windowNumber)
+        try await settle(.removed)
         #expect(try lock.pointerWindow(at: point) == id)
+    }
+
+    private struct OverlayTimeout: Error {
+        let stage: String
+        let target, panel, hit: Bool
     }
 }
